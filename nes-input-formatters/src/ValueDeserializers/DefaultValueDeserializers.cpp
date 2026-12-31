@@ -26,6 +26,7 @@
 #include <DataTypes/VariableSizedData.hpp>
 #include <Util/Strings.hpp>
 #include <nautilus/control_flow.hpp>
+#include <nautilus/effects.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <ValueDeserializerRegistry.hpp>
@@ -34,7 +35,6 @@
 #include <val_bool.hpp>
 #include <val_ptr.hpp>
 #include <val_std.hpp>
-#include <common/FunctionAttributes.hpp>
 
 namespace NES::DefaultValueDeserializer
 {
@@ -54,7 +54,8 @@ bool checkIsNullProxy(const int8_t* fieldAddress, const uint64_t fieldSize, cons
     }
 
     PRECONDITION(nullValues != nullptr, "NullValues is expected to be not null!");
-    const std::string fieldAsString{fieldAddress, fieldAddress + fieldSize};
+    /// A view, as traced code declares this function as readonly and no_throw: a std::string would allocate.
+    const std::string_view fieldAsString{reinterpret_cast<const char*>(fieldAddress), fieldSize};
     return std::ranges::any_of(*nullValues, [fieldAsString](const std::string& nullValue) { return nullValue == fieldAsString; });
 }
 
@@ -586,7 +587,8 @@ VarVal DefaultVARSIZEDValueDeserializer::deserializeToVarVal(
     {
         /// Cut off trailing whitespace
         nautilus::val<DefaultValueDeserializer::TruncateSpacesResult> truncatedField;
-        nautilus::invoke(DefaultValueDeserializer::truncateTrailingSpaces, fieldAddress, fieldSize, &truncatedField);
+        nautilus::invoke<nautilus::arg_mem_only, nautilus::no_throw>(
+            DefaultValueDeserializer::truncateTrailingSpaces, fieldAddress, fieldSize, &truncatedField);
         trueFieldAddress = truncatedField.get(&DefaultValueDeserializer::TruncateSpacesResult::ptr);
         trueFieldSize = truncatedField.get(&DefaultValueDeserializer::TruncateSpacesResult::size);
     }
@@ -613,13 +615,13 @@ VarVal NullableDefaultVARSIZEDValueDeserializer::deserializeToVarVal(
     {
         /// Cut off trailing whitespace
         nautilus::val<DefaultValueDeserializer::TruncateSpacesResult> truncatedField;
-        nautilus::invoke(DefaultValueDeserializer::truncateTrailingSpaces, fieldAddress, fieldSize, &truncatedField);
+        nautilus::invoke<nautilus::arg_mem_only, nautilus::no_throw>(
+            DefaultValueDeserializer::truncateTrailingSpaces, fieldAddress, fieldSize, &truncatedField);
         trueFieldAddress = truncatedField.get(&DefaultValueDeserializer::TruncateSpacesResult::ptr);
         trueFieldSize = truncatedField.get(&DefaultValueDeserializer::TruncateSpacesResult::size);
     }
     nautilus::If(
-        nautilus::invoke(
-            {.modRefInfo = nautilus::ModRefInfo::Ref, .noUnwind = false},
+        nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
             DefaultValueDeserializer::checkIsNullProxy,
             trueFieldAddress,
             trueFieldSize,

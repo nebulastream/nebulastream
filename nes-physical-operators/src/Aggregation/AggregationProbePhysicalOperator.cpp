@@ -41,6 +41,7 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <nautilus/control_flow.hpp>
+#include <nautilus/effects.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <WindowProbePhysicalOperator.hpp>
@@ -97,7 +98,7 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
         {
             /// Use NautilusBuffer to persist the chained hash map buffer
             OwnedNautilusBuffer hashMapNautilusBuffer;
-            nautilus::invoke(
+            nautilus::invoke<nautilus::no_throw>(
                 +[](TupleBuffer* parent, uint32_t curHashMapIdx, TupleBuffer* hashMapBuffer)
                 {
                     INVARIANT(parent != nullptr, "Parent Tuplebuffer MUST NOT be null at this point");

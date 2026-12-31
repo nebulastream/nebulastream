@@ -26,6 +26,7 @@
 #include <DataTypes/VarVal.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/Record.hpp>
+#include <nautilus/effects.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatter.hpp>
 #include <RawBufferIndex.hpp>
@@ -75,7 +76,7 @@ Record FieldOffsetRawBufferIndex::readSpanningRecord(
     const ArenaRef& arena) const
 {
     Record record;
-    const auto indexBufferPtr = nautilus::invoke(getIndexValuesProxy, rawBufferIndex);
+    const auto indexBufferPtr = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getIndexValuesProxy, rawBufferIndex);
     const auto numberOfFields = bufferRef.getAllDataTypes().size();
     for (nautilus::static_val<uint64_t> i = 0; i < numberOfFields; ++i)
     {

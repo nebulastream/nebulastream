@@ -31,6 +31,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/val_ptr.hpp>
 #include <ErrorHandling.hpp>
 #include <function.hpp>
@@ -96,7 +97,7 @@ VarVal ChainedEntryMemoryProvider::readVarVal(
 
             if (type.isType(DataType::Type::VARSIZED))
             {
-                const auto varSizedDataPtr = nautilus::invoke(
+                const auto varSizedDataPtr = nautilus::invoke<nautilus::readonly, nautilus::arg_mem_only, nautilus::no_throw>(
                     +[](const int8_t** memoryAddressInEntry) { return *memoryAddressInEntry; },
                     static_cast<nautilus::val<const int8_t**>>(memoryAddress));
                 const auto sizeOfVarSized = readValueFromMemRef<uint32_t>(varSizedDataPtr);

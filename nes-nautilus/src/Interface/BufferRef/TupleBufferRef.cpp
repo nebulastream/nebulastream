@@ -38,6 +38,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/inline.hpp>
 #include <ErrorHandling.hpp>
 #include <function.hpp>
@@ -45,7 +46,6 @@
 #include <val_arith.hpp>
 #include <val_bool.hpp>
 #include <val_ptr.hpp>
-#include <common/FunctionAttributes.hpp>
 
 namespace NES
 {
@@ -135,14 +135,17 @@ NAUTILUS_INLINE VariableSizedAccess TupleBufferRef::writeVarSized(
 std::span<std::byte>
 TupleBufferRef::loadAssociatedVarSizedValue(const TupleBuffer& tupleBuffer, const VariableSizedAccess variableSizedAccess) noexcept
 {
-    /// Loading the childbuffer containing the variable sized data.
-    auto childBuffer = tupleBuffer.loadChildBuffer(variableSizedAccess.getIndex());
-
-    /// Creating a subspan that starts at the required offset. It still can contain multiple other var sized, as we have solely offset the
-    /// lower bound but not the upper bound.
-    const auto varSized = childBuffer.getAvailableMemoryArea().subspan(variableSizedAccess.getOffset().getRawOffset());
-
-    return varSized.subspan(0, variableSizedAccess.getSize().getRawSize());
+    /// The tuple buffer keeps its child alive, so we only view it. A reference to the child would write to its reference counter,
+    /// but traced code declares its calls of this function as readonly.
+    return tupleBuffer.withChildBuffer(
+        variableSizedAccess.getIndex(),
+        [&variableSizedAccess](const TupleBufferView childBuffer)
+        {
+            /// Creating a subspan that starts at the required offset. It still can contain multiple other var sized, as we have solely
+            /// offset the lower bound but not the upper bound.
+            const auto varSized = childBuffer.getAvailableMemoryArea().subspan(variableSizedAccess.getOffset().getRawOffset());
+            return varSized.subspan(0, variableSizedAccess.getSize().getRawSize());
+        });
 }
 
 VarSizedLoadFn TupleBufferRef::getRecordBufferLoad(const RecordBuffer& recordBuffer)
@@ -153,8 +156,7 @@ VarSizedLoadFn TupleBufferRef::getRecordBufferLoad(const RecordBuffer& recordBuf
             = recordBuffer.getReference()](const nautilus::val<int8_t*>& slot) -> std::pair<nautilus::val<int8_t*>, nautilus::val<uint64_t>>
     {
         auto variableSizedAccess = static_cast<nautilus::val<VariableSizedAccess*>>(slot);
-        const auto varSizedPtr = invoke(
-            {.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true},
+        const auto varSizedPtr = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
             +[](const TupleBuffer* tupleBuffer, const VariableSizedAccess* variableSizedAccessPtr)
             {
                 INVARIANT(tupleBuffer != nullptr, "Tuplebuffer MUST NOT be null at this point");

@@ -18,6 +18,7 @@
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Interface/Hash/HashFunction.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/function.hpp>
 #include <nautilus/val.hpp>
 #include <ErrorHandling.hpp>
@@ -121,7 +122,9 @@ HashFunction::HashValue MurMur3HashFunction::calculate(HashValue& hash, const Va
                 if constexpr (std::is_same_v<T, VariableSizedData>)
                 {
                     const auto& varSizedContent = val;
-                    return hash ^ nautilus::invoke(hashBytes, varSizedContent.getContent(), varSizedContent.getSize());
+                    return hash
+                        ^ nautilus::invoke<nautilus::readonly, nautilus::arg_mem_only, nautilus::no_throw>(
+                               hashBytes, varSizedContent.getContent(), varSizedContent.getSize());
                 }
                 else
                 {

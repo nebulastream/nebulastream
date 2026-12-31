@@ -22,6 +22,7 @@
 #include <Interface/TupleBufferProxyFunctions.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Time/Timestamp.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/function.hpp>
 #include <val.hpp>
 #include <val_ptr.hpp>
@@ -40,7 +41,7 @@ nautilus::val<uint64_t> RecordBuffer::getNumRecords() const
 
 void RecordBuffer::setNumRecords(const nautilus::val<uint64_t>& numRecordsValue)
 {
-    invoke(ProxyFunctions::NES_Memory_TupleBuffer_setNumberOfTuples, buffer.asArg(), numRecordsValue);
+    nautilus::invoke<nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_setNumberOfTuples, buffer.asArg(), numRecordsValue);
 }
 
 /// The record buffer grants mutable access to its buffer; nautilus only drops const through an explicit cast.
@@ -56,62 +57,64 @@ nautilus::val<TupleBuffer*> RecordBuffer::getReference() const
 
 nautilus::val<OriginId> RecordBuffer::getOriginId()
 {
-    return invoke(ProxyFunctions::NES_Memory_TupleBuffer_getOriginId, buffer.asArg());
+    return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_getOriginId, buffer.asArg());
 }
 
 void RecordBuffer::setOriginId(const nautilus::val<OriginId>& originId)
 {
-    invoke(ProxyFunctions::NES_Memory_TupleBuffer_setOriginId, buffer.asArg(), originId);
+    nautilus::invoke<nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_setOriginId, buffer.asArg(), originId);
 }
 
 void RecordBuffer::setSequenceNumber(const nautilus::val<SequenceNumber>& seqNumber)
 {
-    invoke(ProxyFunctions::NES_Memory_TupleBuffer_setSequenceNumber, buffer.asArg(), seqNumber);
+    nautilus::invoke<nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_setSequenceNumber, buffer.asArg(), seqNumber);
 }
 
 void RecordBuffer::setChunkNumber(const nautilus::val<ChunkNumber>& chunkNumber)
 {
-    invoke(ProxyFunctions::NES_Memory_TupleBuffer_setChunkNumber, buffer.asArg(), chunkNumber);
+    nautilus::invoke<nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_setChunkNumber, buffer.asArg(), chunkNumber);
 }
 
 nautilus::val<ChunkNumber> RecordBuffer::getChunkNumber()
 {
-    return invoke(ProxyFunctions::NES_Memory_TupleBuffer_getChunkNumber, buffer.asArg());
+    return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_getChunkNumber, buffer.asArg());
 }
 
 void RecordBuffer::setLastChunk(const nautilus::val<bool>& isLastChunk)
 {
-    invoke(ProxyFunctions::NES_Memory_TupleBuffer_setLastChunk, buffer.asArg(), isLastChunk);
+    nautilus::invoke<nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_setLastChunk, buffer.asArg(), isLastChunk);
 }
 
 nautilus::val<bool> RecordBuffer::isLastChunk()
 {
-    return {invoke(ProxyFunctions::NES_Memory_TupleBuffer_isLastChunk, buffer.asArg())};
+    return {nautilus::invoke<nautilus::readonly, nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_isLastChunk, buffer.asArg())};
 }
 
 nautilus::val<Timestamp> RecordBuffer::getWatermarkTs()
 {
-    return invoke(ProxyFunctions::NES_Memory_TupleBuffer_getWatermark, buffer.asArg());
+    return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_getWatermark, buffer.asArg());
 }
 
 void RecordBuffer::setWatermarkTs(const nautilus::val<Timestamp>& watermarkTs)
 {
-    invoke(ProxyFunctions::NES_Memory_TupleBuffer_setWatermark, buffer.asArg(), watermarkTs);
+    nautilus::invoke<nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_setWatermark, buffer.asArg(), watermarkTs);
 }
 
 nautilus::val<SequenceNumber> RecordBuffer::getSequenceNumber()
 {
-    return invoke(ProxyFunctions::NES_Memory_TupleBuffer_getSequenceNumber, buffer.asArg());
+    return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
+        ProxyFunctions::NES_Memory_TupleBuffer_getSequenceNumber, buffer.asArg());
 }
 
 nautilus::val<Timestamp> RecordBuffer::getCreatingTs()
 {
-    return invoke(ProxyFunctions::NES_Memory_TupleBuffer_getCreationTimestampInMS, buffer.asArg());
+    return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
+        ProxyFunctions::NES_Memory_TupleBuffer_getCreationTimestampInMS, buffer.asArg());
 }
 
 void RecordBuffer::setCreationTs(const nautilus::val<Timestamp>& creationTs)
 {
-    invoke(ProxyFunctions::NES_Memory_TupleBuffer_setCreationTimestampInMS, buffer.asArg(), creationTs);
+    nautilus::invoke<nautilus::no_throw>(ProxyFunctions::NES_Memory_TupleBuffer_setCreationTimestampInMS, buffer.asArg(), creationTs);
 }
 
 }

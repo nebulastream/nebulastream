@@ -34,6 +34,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
 #include <nautilus/control_flow.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/function.hpp>
 #include <nautilus/val.hpp>
 #include <ErrorHandling.hpp>
@@ -41,7 +42,6 @@
 #include <val_arith.hpp>
 #include <val_bool.hpp>
 #include <val_ptr.hpp>
-#include <common/FunctionAttributes.hpp>
 
 namespace NES
 {
@@ -81,8 +81,7 @@ auto makeVarSizedLoadFunction(const nautilus::val<const TupleBuffer*>& pageBuffe
     return [pageBuffer](const nautilus::val<int8_t*>& fieldSlot) -> std::pair<nautilus::val<int8_t*>, nautilus::val<uint64_t>>
     {
         auto variableSizedAccess = static_cast<nautilus::val<VariableSizedAccess*>>(fieldSlot);
-        auto varSizedPtr = invoke(
-            {.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true},
+        auto varSizedPtr = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
             +[](const TupleBuffer* pageBuffer, const VariableSizedAccess* access) -> int8_t*
             {
                 INVARIANT(pageBuffer != nullptr, "Page buffer MUST NOT be null");
@@ -99,8 +98,7 @@ auto makeVarSizedLoadFunction(const nautilus::val<const TupleBuffer*>& pageBuffe
             },
             pageBuffer,
             variableSizedAccess);
-        auto varSizedDataLength = invoke(
-            {.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true},
+        auto varSizedDataLength = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
             +[](const VariableSizedAccess* access) -> uint64_t
             {
                 INVARIANT(access != nullptr, "VariableSizedAccess MUST NOT be null");
@@ -184,7 +182,7 @@ auto makeVarSizedAllocFunction(const NautilusBuffer& lastPageBuffer, const nauti
 
 nautilus::val<uint64_t> PagedVectorRef::getNumberOfRecords() const
 {
-    return nautilus::invoke(getTotalNumberOfRecordsProxy, pagedVectorBuffer.asArg());
+    return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getTotalNumberOfRecordsProxy, pagedVectorBuffer.asArg());
 }
 
 PagedVectorRef::PagedVectorRef(NautilusBuffer pagedVectorBuffer, std::shared_ptr<PagedVectorTupleLayout> tupleLayout)
@@ -218,7 +216,7 @@ void DefaultPagedVectorTupleLayout::writeRecord(
     {
         const auto varSizedValue = value.getRawValueAs<VariableSizedData>();
         const nautilus::val<int8_t*> varSizedMemAddress = allocateVarSized(slot, varSizedValue.getSize());
-        invoke(
+        nautilus::invoke<nautilus::arg_mem_only, nautilus::no_throw>(
             +[](int8_t* varSizedMemAddress, const int8_t* varSizedDataPtr, const uint64_t varSizedDataLength)
             {
                 INVARIANT(varSizedMemAddress != nullptr, "Memory address MUST NOT be null at this point");
@@ -268,7 +266,7 @@ void PagedVectorRef::pushBack(const Record& record, const nautilus::val<Abstract
         lastPageBuffer.asArg());
 
     /// get the address in the page bufer to write the record to
-    auto recordAddress = nautilus::invoke(
+    auto recordAddress = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
         +[](TupleBuffer* pagedVectorBuffer, TupleBuffer* lastPageBuffer) -> int8_t*
         {
             const PagedVector pagedVector = PagedVector::load(*pagedVectorBuffer);
@@ -284,7 +282,7 @@ void PagedVectorRef::pushBack(const Record& record, const nautilus::val<Abstract
     /// write the record using the lambda method from the factory
     tupleLayout->writeRecord(record, recordAddress, makeVarSizedAllocFunction(lastPageBuffer, bufferProvider));
     /// increase the entry count in the page
-    nautilus::invoke(
+    nautilus::invoke<nautilus::no_throw>(
         +[](TupleBuffer* pagedVectorBuffer, TupleBuffer* lastPageBuffer)
         {
             lastPageBuffer->setNumberOfTuples(lastPageBuffer->getNumberOfTuples() + 1);
@@ -298,9 +296,10 @@ Record PagedVectorRef::at(const nautilus::val<uint64_t>& entryPos) const
 {
     /// Resolve the page and materialize the page buffer (needed for varsized child loads); return the in-page index.
     OwnedNautilusBuffer pageBuffer;
-    auto entryBufferPos = invoke(loadPageForEntryProxy, pagedVectorBuffer.asArg(), entryPos, pageBuffer.asArg());
+    auto entryBufferPos
+        = nautilus::invoke<nautilus::no_throw>(loadPageForEntryProxy, pagedVectorBuffer.asArg(), entryPos, pageBuffer.asArg());
 
-    auto recordAddress = invoke(
+    auto recordAddress = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
         +[](const TupleBuffer* pagedVectorBuffer, TupleBuffer* pageBuffer, const uint64_t entryBufferPos) -> int8_t*
         {
             const PagedVector pagedVector = PagedVector::load(*pagedVectorBuffer);
@@ -319,13 +318,18 @@ PagedVectorRefIter PagedVectorRef::begin() const
     OwnedNautilusBuffer firstPage;
     nautilus::If(
         getNumberOfRecords() != 0,
-        [&] { invoke(loadPageForEntryProxy, pagedVectorBuffer.asArg(), nautilus::val<uint64_t>(0), firstPage.asArg()); });
+        [&]
+        {
+            nautilus::invoke<nautilus::no_throw>(
+                loadPageForEntryProxy, pagedVectorBuffer.asArg(), nautilus::val<uint64_t>(0), firstPage.asArg());
+        });
     return PagedVectorRefIter(*this, tupleLayout, std::move(firstPage), 0, 0);
 }
 
 PagedVectorRefIterSentinel PagedVectorRef::end() const
 {
-    const auto numberOfTuplesInPagedVector = nautilus::invoke(getTotalNumberOfRecordsProxy, pagedVectorBuffer.asArg());
+    const auto numberOfTuplesInPagedVector
+        = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getTotalNumberOfRecordsProxy, pagedVectorBuffer.asArg());
     return PagedVectorRefIterSentinel(numberOfTuplesInPagedVector);
 }
 
@@ -344,9 +348,13 @@ Record PagedVectorRefIter::operator*() const
     auto numberOfRecordsOnPage = curPage.getNumberOfRecords();
     nautilus::If(
         posOnPage >= numberOfRecordsOnPage,
-        [&] { posOnPage = nautilus::invoke(loadPageForEntryProxy, pagedVector.pagedVectorBuffer.asArg(), pos, curPage.asArg()); });
+        [&]
+        {
+            posOnPage
+                = nautilus::invoke<nautilus::no_throw>(loadPageForEntryProxy, pagedVector.pagedVectorBuffer.asArg(), pos, curPage.asArg());
+        });
     /// get the record's address in the page bufer
-    auto recordAddress = invoke(
+    auto recordAddress = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
         +[](const TupleBuffer* pagedVectorBuffer, TupleBuffer* pageBuffer, uint64_t entryBufferPos) -> int8_t*
         {
             const PagedVector pagedVector = PagedVector::load(*pagedVectorBuffer);

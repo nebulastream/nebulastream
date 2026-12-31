@@ -35,6 +35,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <nautilus/control_flow.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/function.hpp>
 #include <nautilus/static.hpp>
 #include <nautilus/val.hpp>
@@ -285,7 +286,7 @@ ChainedHashMapRef::EntryIterator ChainedHashMapRef::begin() const
     const nautilus::val<uint64_t> indexOnPage = 0;
     const nautilus::val<uint64_t> pageIndex = 0;
     nautilus::val<EntryIterator::PageCounts> args;
-    const auto currentEntry = nautilus::invoke(
+    const auto currentEntry = nautilus::invoke<nautilus::no_throw>(
         +[](const TupleBuffer* buffer, const uint64_t pageIndexVal, const uint64_t indexOnPageVal, EntryIterator::PageCounts* args)
         {
             const auto chm = ChainedHashMap::load(*buffer);
@@ -322,7 +323,7 @@ ChainedHashMapRef::EntryIterator ChainedHashMapRef::begin() const
 ChainedHashMapRef::EntryIterator ChainedHashMapRef::end() const
 {
     /// The iterator pointing to the end() should NEVER be advanced. Therefore, we do not need to set a lot of its members
-    const auto numberOfTuples = invoke(
+    const auto numberOfTuples = nautilus::invoke<nautilus::no_throw>(
         +[](const TupleBuffer* buffer)
         {
             const auto chm = ChainedHashMap::load(*buffer);
@@ -339,7 +340,7 @@ nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findChain(const HashFunct
         /// Masking happens out here rather than inside the proxy: the mask is a query-compile-time constant, so
         /// it folds into an immediate instead of costing a load from the map's header on every probe.
         const auto entryPos = hash & nautilus::val<uint64_t>{ChainedHashMap::calculateMask(config.numberOfBuckets)};
-        return nautilus::invoke(
+        return nautilus::invoke<nautilus::no_throw>(
             +[](const TupleBuffer* buffer, const uint64_t pos) -> ChainedHashMapEntry*
             {
                 ChainedHashMap chm = ChainedHashMap::load(*buffer);
@@ -442,7 +443,7 @@ ChainedHashMapRef::ChainedHashMapRef(BorrowedNautilusBuffer buffer, ChainedHashM
     if (this->config.bloomFilterParams)
     {
         bloomFilter.emplace(
-            invoke(
+            nautilus::invoke<nautilus::no_throw>(
                 +[](TupleBuffer* buffer, const uint64_t numberOfChains, const uint64_t bloomBytes)
                 {
                     auto chm = ChainedHashMap::load(*buffer);
@@ -499,7 +500,7 @@ ChainedHashMapRef::EntryIterator& ChainedHashMapRef::EntryIterator::operator++()
     {
         ++pageIndex;
         nautilus::val<PageCounts> args;
-        currentEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(nautilus::invoke(
+        currentEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(nautilus::invoke<nautilus::no_throw>(
             +[](TupleBuffer* buffer, const uint64_t pageIndexVal, const uint64_t indexOnPageVal, PageCounts* args)
             {
                 const auto chm = ChainedHashMap::load(*buffer);

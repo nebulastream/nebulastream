@@ -27,6 +27,7 @@
 #include <DataTypes/VariableSizedData.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/Record.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/function.hpp>
 #include <nautilus/std/cstring.h>
 #include <InferenceRuntime.hpp>
@@ -129,7 +130,7 @@ void InferModelPhysicalOperator::setup(ExecutionContext& executionCtx, Compilati
 void InferModelPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
 {
     const auto runtime = nautilus::val<ThreadLocalRuntimeWrapper*>(threadLocal.get());
-    const auto inputBuffer = nautilus::invoke(getInputBuffer, runtime, ctx.workerThreadId);
+    const auto inputBuffer = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getInputBuffer, runtime, ctx.workerThreadId);
 
     if (varsizedInput)
     {
@@ -149,7 +150,7 @@ void InferModelPhysicalOperator::execute(ExecutionContext& ctx, Record& record) 
 
     nautilus::invoke(infer, runtime, ctx.workerThreadId);
 
-    const auto outputBuffer = nautilus::invoke(getOutputBuffer, runtime, ctx.workerThreadId);
+    const auto outputBuffer = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getOutputBuffer, runtime, ctx.workerThreadId);
 
     if (varsizedOutput)
     {

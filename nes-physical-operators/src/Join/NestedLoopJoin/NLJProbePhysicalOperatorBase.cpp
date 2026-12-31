@@ -35,6 +35,7 @@
 #include <SliceStore/WindowSlicesStoreInterface.hpp>
 #include <Time/Timestamp.hpp>
 #include <nautilus/control_flow.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/inline.hpp>
 #include <nautilus/val_enum.hpp>
 #include <ErrorHandling.hpp>
@@ -122,7 +123,8 @@ nautilus::val<const TupleBuffer*> NLJProbePhysicalOperatorBase::getPagedVectorBu
     /// During triggering, all pages of all local copies are appended to a single PagedVector at worker-thread 0.
     const nautilus::val<WorkerThreadId> workerThreadIdForPages{WorkerThreadId(0)};
     const auto sliceRef = invoke(getNLJSliceRefFromEndProxy, operatorHandlerRef, sliceEnd);
-    return invoke(getPagedVectorTupleBufferRefProxy, sliceRef, workerThreadIdForPages, nautilus::val<JoinBuildSideType>(side));
+    return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
+        getPagedVectorTupleBufferRefProxy, sliceRef, workerThreadIdForPages, nautilus::val<JoinBuildSideType>(side));
 }
 
 void NLJProbePhysicalOperatorBase::performNLJSmallerSideOuter(

@@ -26,6 +26,7 @@
 #include <fmt/format.h>
 #include <magic_enum/magic_enum.hpp>
 #include <nautilus/control_flow.hpp>
+#include <nautilus/effects.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -52,7 +53,7 @@ VarVal ExtractFromTimestampPhysicalFunction::execute(const Record& record, Arena
         switch (unit)
         {
             case TimestampUnit::Day:
-                return nautilus::invoke(
+                return nautilus::invoke<nautilus::pure, nautilus::no_throw>(
                     +[](const uint64_t millis) -> uint64_t
                     {
                         const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
@@ -62,7 +63,7 @@ VarVal ExtractFromTimestampPhysicalFunction::execute(const Record& record, Arena
                     },
                     milliSeconds);
             case TimestampUnit::Month:
-                return nautilus::invoke(
+                return nautilus::invoke<nautilus::pure, nautilus::no_throw>(
                     +[](const uint64_t millis) -> uint64_t
                     {
                         const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
@@ -72,7 +73,7 @@ VarVal ExtractFromTimestampPhysicalFunction::execute(const Record& record, Arena
                     },
                     milliSeconds);
             case TimestampUnit::Year:
-                return nautilus::invoke(
+                return nautilus::invoke<nautilus::pure, nautilus::no_throw>(
                     +[](const uint64_t millis) -> uint64_t
                     {
                         const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
