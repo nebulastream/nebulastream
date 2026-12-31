@@ -157,7 +157,9 @@ Record MedianAggregationPhysicalFunction::lower(
         containsNull = readNull(aggregationState);
     }
 
-    const VarVal zero{nautilus::val<uint64_t>{0}, true, true};
+    /// The flags of the result on every path: VarVal's assignment below also copies `nullable`, a C++ bool that the
+    /// trace does not see, so a path that skips it must not leave another value of `nullable` behind
+    const VarVal zero{nautilus::val<uint64_t>{0}, resultType.nullable, containsNull};
     VarVal medianValue = zero.castToType(resultType.type);
 
     if (!containsNull)
