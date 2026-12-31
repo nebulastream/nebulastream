@@ -1,0 +1,7 @@
+u1 cpython=2.5 True|2 False|0 False|2.0 True codon=2.5 True|2 False|0 False|2.0 True ok
+u2 cpython=2.5|2|0|2.0 codon=2.5|2|0|2.0 ok
+u3 cpython=[1, 2]|{'a': 1}|{'a': 1}|{'a': 1} codon=[1, 2]|{'a': 1}|{'a': 1}|{'a': 1} ok
+u4 cpython=1.5|1.5|0|1.5 codon=1.5|1.5|0|1.5 ok
+u5 cpython=b!|b!|0!|b! codon=b!|b!|0!|b! ok
+u6 cpython=6.0|4|0|7.0 codon=6.0|4|0|7.0 ok
+u7 cpython=abc|a11c|11| codon=abc|a11c|11| ok

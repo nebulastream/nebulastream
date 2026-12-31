@@ -712,21 +712,38 @@ public:
         };
         CodonCompilationResult result;
         std::set<std::string> newModules;
-        try
+        /// A failed type check can add union hints: a local variable that an assignment rebinds to a value of another
+        /// type is a Union of both types (codon::ast::Cache::nesUnionHints). The UDF is then compiled again with all
+        /// hints so far, at most maxUnionAttempts times.
+        constexpr int maxUnionAttempts = 4;
+        std::map<std::string, std::vector<std::string>> unionHints;
+        for (int attempt = 1;; ++attempt)
         {
-            result.llvmBitcode = compileCell(*filesystem, sourcePath, source, entrySymbol, stats);
-            /// The base state may hold modules that earlier UDFs imported from disk (a CPython library module); the UDF
-            /// uses them without reading them again, so their accesses count for it too.
-            result.fileAccesses = fileAccessList(filesystem->fileAccesses(), baseAccesses, sourcePath);
-            newModules = modulesBeyondBase(*filesystem);
-            CodonPhaseClock clock{stats};
-            restore();
-            clock.mark("restore");
-        }
-        catch (...)
-        {
-            restore();
-            throw;
+            /// restore() also resets the filesystem to that of the base state.
+            cache->fs = filesystem;
+            cache->nesUnionHints = unionHints;
+            try
+            {
+                result.llvmBitcode = compileCell(*filesystem, sourcePath, source, entrySymbol, stats);
+                /// The base state may hold modules that earlier UDFs imported from disk (a CPython library module); the
+                /// UDF uses them without reading them again, so their accesses count for it too.
+                result.fileAccesses = fileAccessList(filesystem->fileAccesses(), baseAccesses, sourcePath);
+                newModules = modulesBeyondBase(*filesystem);
+                CodonPhaseClock clock{stats};
+                restore();
+                clock.mark("restore");
+                break;
+            }
+            catch (...)
+            {
+                auto hints = cache->nesUnionHints;
+                restore();
+                if (attempt == maxUnionAttempts || hints == unionHints)
+                {
+                    throw;
+                }
+                unionHints = std::move(hints);
+            }
         }
         if (!newModules.empty())
         {
