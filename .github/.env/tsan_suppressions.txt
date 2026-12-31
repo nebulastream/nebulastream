@@ -36,3 +36,6 @@ race:walIndexTryHdr
 # This only ignores the calls that libgcc itself makes, e.g., to malloc and memmove. A `race:` entry would also hide the
 # races of each destructor that runs while an exception unwinds the stack, because libgcc is on the stack then.
 called_from_lib:libgcc_s.so
+# libgcc leaves one of its functions with a jump to pthread_mutex_unlock. TSan ignores that this mutex was locked, but takes
+# the unlock for one of libgcc's caller, which is LLVM's JIT, and reports the unlock of an unlocked mutex.
+mutex:llvm::orc::shared::
