@@ -186,12 +186,15 @@ def _count_data(raw: str, urlsafe: bool) -> int:
 
 
 def b64encode(s, altchars: Optional[bytes] = None) -> bytes:
+    # As in CPython, another type raises TypeError when the call runs. A compile error would also reject a call on
+    # a path that does not run (`if IS_PY3: ... else: b64encode(text)`).
     if not isinstance(s, bytes):
-        compile_error("a bytes-like object is required")
-    if altchars is not None:
-        alt = altchars.__val__()._value
-        return bytes(_encode(s._value, _STANDARD)._value.replace("+", str(alt.ptr, 1)).replace("/", str(alt.ptr + 1, 1)))
-    return _encode(s._value, _STANDARD)
+        raise TypeError(f"a bytes-like object is required, not '{s.__class__.__name__}'")
+    else:
+        if altchars is not None:
+            alt = altchars.__val__()._value
+            return bytes(_encode(s._value, _STANDARD)._value.replace("+", str(alt.ptr, 1)).replace("/", str(alt.ptr + 1, 1)))
+        return _encode(s._value, _STANDARD)
 
 
 def _translate(raw: str, first: int, second: int) -> str:
@@ -221,8 +224,9 @@ def standard_b64decode(s) -> bytes:
 
 def urlsafe_b64encode(s) -> bytes:
     if not isinstance(s, bytes):
-        compile_error("a bytes-like object is required")
-    return _encode(s._value, _URLSAFE)
+        raise TypeError(f"a bytes-like object is required, not '{s.__class__.__name__}'")
+    else:
+        return _encode(s._value, _URLSAFE)
 
 
 def urlsafe_b64decode(s) -> bytes:
@@ -245,8 +249,9 @@ def decodebytes(s) -> bytes:
 
 def b16encode(s) -> bytes:
     if not isinstance(s, bytes):
-        compile_error("a bytes-like object is required")
-    return bytes(s.hex().upper())
+        raise TypeError(f"a bytes-like object is required, not '{s.__class__.__name__}'")
+    else:
+        return bytes(s.hex().upper())
 
 
 def b16decode(s, casefold: bool = False) -> bytes:
@@ -267,18 +272,19 @@ _B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
 def b32encode(s) -> bytes:
     if not isinstance(s, bytes):
-        compile_error("a bytes-like object is required")
-    raw = s._value
-    parts = List[str]()
-    for start in range(0, raw.len, 5):
-        chunk = 0
-        n = min(5, raw.len - start)
-        for k in range(5):
-            chunk = (chunk << 8) | (int(raw.ptr[start + k]) if k < n else 0)
-        chars = [_B32[(chunk >> (35 - 5 * k)) & 31] for k in range(8)]
-        keep = (8 * n + 4) // 5
-        parts.append("".join(chars[:keep]) + "=" * (8 - keep))
-    return bytes("".join(parts))
+        raise TypeError(f"a bytes-like object is required, not '{s.__class__.__name__}'")
+    else:
+        raw = s._value
+        parts = List[str]()
+        for start in range(0, raw.len, 5):
+            chunk = 0
+            n = min(5, raw.len - start)
+            for k in range(5):
+                chunk = (chunk << 8) | (int(raw.ptr[start + k]) if k < n else 0)
+            chars = [_B32[(chunk >> (35 - 5 * k)) & 31] for k in range(8)]
+            keep = (8 * n + 4) // 5
+            parts.append("".join(chars[:keep]) + "=" * (8 - keep))
+        return bytes("".join(parts))
 
 
 def b32decode(s, casefold: bool = False) -> bytes:

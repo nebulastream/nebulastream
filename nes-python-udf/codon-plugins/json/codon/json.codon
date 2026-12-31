@@ -964,7 +964,14 @@ def dumps(value, sort_keys: bool = False, ensure_ascii: bool = True,
 
 def _dumps(value, o: _DumpOptions) -> str:
     """Dispatch happens on the static type; Codon drops the other branches."""
-    if isinstance(value, Value):
+    if isinstance(value, Union):
+        # A union value (a variable that has values of different types) gives its active member. For a union, the
+        # isinstance tests below would test the tag when the call runs, and keep every branch.
+        for tag, T in static.vars_types(value, with_index=True):
+            if Union._get_tag(value) == tag:
+                return _dumps(Union._get_data(value, T), o)
+        return ""
+    elif isinstance(value, Value):
         return _dump_value(value, o)
     elif isinstance(value, Optional):
         return "null" if value is None else _dumps(value.__val__(), o)
