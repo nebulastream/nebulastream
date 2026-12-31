@@ -13,7 +13,6 @@
 */
 #include <Pipelines/CompiledExecutablePipelineStage.hpp>
 
-#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -38,7 +37,6 @@
 #include <ExecutionContext.hpp>
 #include <PhysicalOperator.hpp>
 #include <Pipeline.hpp>
-#include <function.hpp>
 
 namespace NES
 {
@@ -79,21 +77,7 @@ void CompiledExecutablePipelineStage::registerPipelineFunction(nautilus::engine:
         RecordBuffer recordBuffer{BorrowedNautilusBuffer::from(recordBufferRef)};
 
         pipeline->getRootOperator().open(ctx, recordBuffer);
-        switch (ctx.getOpenReturnState())
-        {
-            case OpenReturnState::CONTINUE: {
-                pipeline->getRootOperator().close(ctx, recordBuffer);
-                break;
-            }
-            case OpenReturnState::REPEAT: {
-                nautilus::invoke(
-                    +[](PipelineExecutionContext* pec, const TupleBuffer* buffer)
-                    { pec->repeatTask(*buffer, std::chrono::milliseconds(0)); },
-                    pipelineExecutionContext,
-                    recordBufferRef);
-                break;
-            }
-        }
+        pipeline->getRootOperator().close(ctx, recordBuffer);
     };
     /// NOLINTEND(performance-unnecessary-value-param)
     module.registerFunction(std::string{PIPELINE_FUNCTION_NAME}, compiledFunction);

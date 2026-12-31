@@ -23,7 +23,7 @@ namespace NES
 /// Nautilus traces the body once. nautilus::Break() and nautilus::Continue() leave the loop and the iteration.
 /// See docs/technical/nautilus_branches.md for the rules that the body has to follow.
 template <typename Range, typename BodyFn>
-void ForEach(const Range& range, BodyFn&& body) /// NOLINT(readability-identifier-naming) named like the nautilus constructs
+void ForEach(const Range& range, const BodyFn& body) /// NOLINT(readability-identifier-naming) named like the nautilus constructs
 {
     auto iterator = range.begin();
     const auto end = range.end();

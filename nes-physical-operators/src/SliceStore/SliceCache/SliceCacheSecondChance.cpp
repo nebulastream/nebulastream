@@ -57,9 +57,9 @@ SliceCacheSecondChance::EntryFound SliceCacheSecondChance::searchInCache(
     nautilus::For(
         nautilus::val<uint64_t>{0},
         nautilus::val<uint64_t>{numberOfEntries},
-        [&](const nautilus::val<uint64_t>& i)
+        [&](const nautilus::val<uint64_t>& index)
         {
-            nautilus::val<SliceCacheEntrySecondChance*> sliceCacheEntry = threadLocalStart + i;
+            nautilus::val<SliceCacheEntrySecondChance*> sliceCacheEntry = threadLocalStart + index;
             const auto sliceStart = nautilus::val<Timestamp>{sliceCacheEntry.get(&SliceCacheEntry::sliceStart)};
             const auto sliceEnd = nautilus::val<Timestamp>{sliceCacheEntry.get(&SliceCacheEntry::sliceEnd)};
             nautilus::If(
@@ -109,7 +109,7 @@ NautilusBuffer SliceCacheSecondChance::getDataStructureRef(
                 nautilus::val<uint64_t>{2 * numberOfEntries},
                 [&](const nautilus::val<uint64_t>&)
                 {
-                    nautilus::val<SliceCacheEntrySecondChance*> replacementCandidate = threadLocalStart + replacementIndex;
+                    const nautilus::val<SliceCacheEntrySecondChance*> replacementCandidate = threadLocalStart + replacementIndex;
                     const nautilus::val<bool> secondChanceBit = replacementCandidate.get(&SliceCacheEntrySecondChance::secondChanceBit);
                     nautilus::If(not secondChanceBit, [] { nautilus::Break(); });
                     replacementCandidate.get(&SliceCacheEntrySecondChance::secondChanceBit) = nautilus::val<bool>{false};

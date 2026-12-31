@@ -13,6 +13,7 @@
 */
 #include <ExecutionContext.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -111,14 +112,12 @@ void ExecutionContext::emitBuffer(const RecordBuffer& buffer) const
     nautilus::invoke(emitBufferProxy, pipelineContext, buffer.getReference());
 }
 
-void ExecutionContext::setOpenReturnState(const OpenReturnState openReturnState)
+void ExecutionContext::repeatTask(const RecordBuffer& inputBuffer) const
 {
-    this->openReturnState = openReturnState;
-}
-
-OpenReturnState ExecutionContext::getOpenReturnState() const
-{
-    return this->openReturnState;
+    nautilus::invoke(
+        +[](PipelineExecutionContext* pec, const TupleBuffer* buffer) { pec->repeatTask(*buffer, std::chrono::milliseconds(0)); },
+        pipelineContext,
+        inputBuffer.getReference());
 }
 
 OperatorState* ExecutionContext::getLocalState(const OperatorId operatorId)

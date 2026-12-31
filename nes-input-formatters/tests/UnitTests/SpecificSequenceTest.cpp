@@ -14,16 +14,24 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <vector>
 
 #include <Identifiers/Identifiers.hpp>
+#include <Identifiers/NESStrongType.hpp>
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
+#include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
+#include <Runtime/BufferManager.hpp>
+#include <Runtime/TupleBuffer.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <gtest/gtest.h>
 #include <BaseUnitTest.hpp>
 #include <InputFormatterTestUtil.hpp>
+#include <TestTaskQueue.hpp>
 
 /// NOLINTBEGIN(readability-magic-numbers, bugprone-unchecked-optional-access, google-build-using-namespace)
 namespace NES
@@ -287,6 +295,55 @@ TEST_F(SpecificSequenceTest, simdJSONObjectEndsAtBufferBoundaryTrailing)
                               /* buffer 3 */ {.sequenceNumber = SequenceNumber(3), .rawBytes = "\n{\"FIELD_0\":89}\n"},
                               /* buffer 2 */ {.sequenceNumber = SequenceNumber(2), .rawBytes = "\n{\"FIELD_0\":567}"}}});
 }
+
+/// The formatter only accepts sequence numbers in a certain range. A task with a sequence number beyond that range has to run again later.
+/// Until then, nothing may happen with its buffer: the pipeline neither runs the child operators nor close(), which would emit a buffer.
+TEST_F(SpecificSequenceTest, testTaskThatIsOutOfRangeIsRepeated)
+{
+    using namespace InputFormatterTestUtil;
+    constexpr uint32_t bufferSize = 256;
+    const auto bufferManager
+        = BufferManager::create(size_t{1024} * 1024, 0.5, BufferAlignment{64}, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+    const auto createBuffer = [&](const SequenceNumber sequenceNumber, const std::string_view rawBytes)
+    {
+        auto buffer = bufferManager->getBufferBlocking();
+        copyStringDataToTupleBuffer(rawBytes, buffer);
+        buffer.setSequenceNumber(sequenceNumber);
+        buffer.setChunkNumber(INITIAL<ChunkNumber>);
+        return buffer;
+    };
+
+    for (const bool isCompiled : {false, true})
+    {
+        SCOPED_TRACE(isCompiled ? "compiled" : "interpreted");
+        const auto formatter = createInputFormatter(
+            provideInputFormatterDescriptor("CSV", {{"TUPLE_DELIMITER", "\n"}, {"FIELD_DELIMITER", ","}}),
+            createSchema({TestDataTypes::INT32, TestDataTypes::INT32}),
+            MemoryLayoutType::ROW_LAYOUT,
+            bufferSize,
+            isCompiled);
+        const auto results = std::make_shared<std::vector<std::vector<TupleBuffer>>>(1);
+        TestPipelineExecutionContext context{bufferManager, results};
+        size_t numberOfRepeats = 0;
+        context.setRepeatTaskCallback([&numberOfRepeats] { ++numberOfRepeats; });
+        formatter->start(context);
+
+        constexpr SequenceNumber outOfRange{1'000'000};
+        formatter->execute(createBuffer(outOfRange, "1,2\n3,4\n"), context);
+        EXPECT_EQ(numberOfRepeats, 1U);
+        formatter->execute(createBuffer(outOfRange, "no delimiter"), context);
+        EXPECT_EQ(numberOfRepeats, 2U);
+        EXPECT_TRUE(results->front().empty());
+
+        /// The pipeline still processes a buffer that is in range.
+        formatter->execute(createBuffer(INITIAL<SequenceNumber>, "1,2\n3,4\n"), context);
+        EXPECT_EQ(numberOfRepeats, 2U);
+        ASSERT_EQ(results->front().size(), 1U);
+        EXPECT_EQ(results->front().front().getNumberOfTuples(), 2U);
+        formatter->stop(context);
+    }
+}
+
 }
 
 /// NOLINTEND(readability-magic-numbers, bugprone-unchecked-optional-access, google-build-using-namespace)

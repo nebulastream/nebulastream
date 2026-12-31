@@ -121,7 +121,7 @@ Branches on plain C++ values, such as `isNullable()` or a `nautilus::static_iter
 `VarVal::isTrue()` returns it: true, if the value is neither null nor zero.
 The conversion of a `VarVal` to `bool`, as in `if (varVal)`, traces a native branch.
 
-[Control Flow in Nautilus](https://github.com/nebulastream/nautilus/blob/835330cdf2c58dbf0facdf8b57972b838c0380dd/docs/control-flow.md) describes all constructs.
+[Control Flow in Nautilus](https://github.com/nebulastream/nautilus/blob/63191df2c7acf120bc0f4aa1eb315854ea8008bc/docs/control-flow.md) describes all constructs.
 
 ### Rules for the Lambdas
 
@@ -148,7 +148,19 @@ If an arm does not assign it, the initial value must be as nullable as well.
 **Avoid native branches on nautilus values in a lambda.**
 They still work, but nautilus runs the lambda again for each outcome.
 
-### Where a Native Branch Remains
+### Leaving the Pipeline Early
 
-`ScanPhysicalOperator::rawScan` returns early if `indexBuffer` reports that the buffer needs to be repeated.
-The branch sets the open return state, which is plain C++ state that decides which code follows in the pipeline, so nautilus has to trace each outcome separately.
+`nautilus::Return()` in an arm leaves the whole function that nautilus compiles, so nothing that follows in the pipeline runs, including `close`.
+`ScanPhysicalOperator::rawScan` uses it if `indexBuffer` reports that the task has to be repeated:
+
+```cpp
+nautilus::If(
+    not inputFormatterBufferRef->indexBuffer(recordBuffer, executionCtx.pipelineMemoryProvider.arena),
+    [&]
+    {
+        executionCtx.repeatTask(recordBuffer);
+        nautilus::Return();
+    });
+```
+
+`Return`, `Break` and `Continue` leave the lambda with a C++ exception, so the lambda must not be `noexcept`, and a `catch (...)` around it must rethrow.
