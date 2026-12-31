@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <Functions/LogicalFunction.hpp>
@@ -62,6 +63,12 @@ private:
     const std::string constantValue;
     DataType dataType;
 };
+
+/// Infers the types of the two operands of an arithmetic function.
+/// A literal without a type becomes a UINT64 if the other operand is a UINT64 and the literal is not negative.
+/// Otherwise, `id + 1` would be an INT64, because literals are signed.
+std::pair<LogicalFunction, LogicalFunction>
+inferArithmeticOperands(const LogicalFunction& left, const LogicalFunction& right, TypeInferenceContext& context);
 
 template <>
 struct Reflector<ConstantValueLogicalFunction>

@@ -427,6 +427,10 @@ These types match primitive C++ data types.
 The numeric suffix denotes the bit width.
 `VARSIZED` supports arbitrary-length data like strings.
 For output types of arithmetical operations, we stick to the C++ standard, c.f.[Integer Promotions](https://en.cppreference.com/w/cpp/language/implicit_conversion.html#Integer_promotions) and [Conversion Ranks](https://en.cppreference.com/w/cpp/language/usual_arithmetic_conversions.html#Integer_conversion_rank).
+There is one exception: a signed and an unsigned integer never result in an unsigned type, so negative values keep their value.
+- `INT8`, `INT16`, or `INT32` with `UINT8` or `UINT16` is an `INT32`. Any other combination of a signed and an unsigned integer is an `INT64`.
+- Comparisons and join conditions compare the numbers themselves, also for `INT64` and `UINT64`.
+- A non-negative raw integer literal takes the type `UINT64` in arithmetic with a `UINT64`. Thus, `id + 1` is a `UINT64` if `id` is one.
 
 ### Numeric literals
 

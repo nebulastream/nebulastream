@@ -18,11 +18,13 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypeProvider.hpp>
+#include <Functions/ConstantValueLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
@@ -50,8 +52,7 @@ DataType AddLogicalFunction::getDataType() const
 LogicalFunction AddLogicalFunction::withInferredDataType(TypeInferenceContext& context) const
 {
     AddLogicalFunction copy = *this;
-    copy.left = context.inferType(left);
-    copy.right = context.inferType(right);
+    std::tie(copy.left, copy.right) = inferArithmeticOperands(left, right, context);
 
     auto newType = copy.left.getDataType().join(copy.right.getDataType());
     if (not newType.has_value())

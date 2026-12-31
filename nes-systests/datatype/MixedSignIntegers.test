@@ -1,0 +1,50 @@
+# name: datatype/MixedSignIntegers.test
+# description: Signed and unsigned integers have a signed common type, so negative values are compared and calculated correctly
+# groups: [DataTypes, Join]
+
+CREATE LOGICAL SOURCE mixed(id UINT64 NOT NULL, i8 INT8 NOT NULL, i32 INT32 NOT NULL, i64 INT64, u32 UINT32 NOT NULL, u64 UINT64, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR mixed TYPE File;
+ATTACH INLINE
+1,-1,-1,-1,1,1,1000
+2,5,5,5,5,5,1000
+3,-1,-1,-1,4294967295,18446744073709551615,1000
+4,7,7,,3,,1000
+
+CREATE SINK types(i32_u32 INT64 NOT NULL, i8_u64 INT64, u64_literal UINT64, u64_negative_literal INT64, u32_literal INT64 NOT NULL) TYPE File;
+
+SELECT id, i32 < u32 AS lt, i32 <= u32 AS le, i32 > u32 AS gt, i32 >= u32 AS ge, i32 = u32 AS eq, i32 != u32 AS ne FROM mixed INTO File();
+----
+1,true,true,false,false,false,true
+2,false,true,false,true,true,false
+3,true,true,false,false,false,true
+4,false,false,true,true,false,true
+
+SELECT id, i64 < u64 AS lt, i64 <= u64 AS le, i64 > u64 AS gt, i64 >= u64 AS ge, i64 = u64 AS eq, i64 != u64 AS ne FROM mixed INTO File();
+----
+1,true,true,false,false,false,true
+2,false,true,false,true,true,false
+3,true,true,false,false,false,true
+4,NULL,NULL,NULL,NULL,NULL,NULL
+
+SELECT id, u64 < i8 AS lt, u64 <= i8 AS le, u64 > i8 AS gt, u64 >= i8 AS ge, u64 = i8 AS eq, u64 != i8 AS ne FROM mixed WHERE id < 4 INTO File();
+----
+1,false,false,true,true,false,true
+2,false,true,false,true,true,false
+3,false,false,true,true,false,true
+
+SELECT id, i32 + u32 AS sum32, i32 - u32 AS difference32, i64 * u64 AS product64, i64 / u64 AS quotient64, (i64 * INT64(3)) % u64 AS remainder64 FROM mixed WHERE id < 3 INTO File();
+----
+1,0,-2,-1,-1,0
+2,10,0,25,1,0
+
+SELECT i32 + u32 AS i32_u32, i8 + u64 AS i8_u64, u64 + 1 AS u64_literal, u64 + -1 AS u64_negative_literal, u32 - 10 AS u32_literal FROM mixed WHERE id = 1 INTO types;
+----
+0,0,2,0,-9
+
+SELECT l, r FROM (SELECT id AS l, i32 AS lk, ts AS lts FROM mixed) INNER JOIN (SELECT id AS r, u32 AS rk, ts AS rts FROM mixed) ON lk = rk WINDOW TUMBLING(lts, rts, SIZE 1 SEC) INTO File();
+----
+2,2
+
+SELECT l, r FROM (SELECT id AS l, i64 AS lk, ts AS lts FROM mixed) INNER JOIN (SELECT id AS r, u64 AS rk, ts AS rts FROM mixed) ON lk = rk WINDOW TUMBLING(lts, rts, SIZE 1 SEC) INTO File();
+----
+2,2

@@ -51,6 +51,17 @@ DataType inferIntegerLiteralDataType(const std::string_view literal)
     return DataTypeProvider::provideDataType(DataType::Type::UINT64);
 }
 
+LogicalFunction adaptLiteralToUnsignedOperand(const LogicalFunction& original, LogicalFunction inferred, const LogicalFunction& other)
+{
+    const auto literal = original.tryGetAs<ConstantValueLogicalFunction>();
+    if (literal and literal->get().getDataType().isType(DataType::Type::UNDEFINED) and inferred.getDataType().isInteger()
+        and not literal->get().getConstantValue().starts_with('-') and other.getDataType().isType(DataType::Type::UINT64))
+    {
+        return literal->get().withDataType(DataTypeProvider::provideDataType(DataType::Type::UINT64));
+    }
+    return inferred;
+}
+
 DataType inferConstantValueDataType(const std::string_view literal)
 {
     if (literal.size() >= 2 and literal.front() == '\'' and literal.back() == '\'')
@@ -71,6 +82,16 @@ DataType inferConstantValueDataType(const std::string_view literal)
         return DataTypeProvider::provideDataType(DataType::Type::FLOAT64);
     }
 }
+}
+
+std::pair<LogicalFunction, LogicalFunction>
+inferArithmeticOperands(const LogicalFunction& left, const LogicalFunction& right, TypeInferenceContext& context)
+{
+    const auto inferredLeft = context.inferType(left);
+    const auto inferredRight = context.inferType(right);
+    return {
+        adaptLiteralToUnsignedOperand(left, inferredLeft, inferredRight),
+        adaptLiteralToUnsignedOperand(right, inferredRight, inferredLeft)};
 }
 
 ConstantValueLogicalFunction::ConstantValueLogicalFunction(DataType dataType, std::string constantValueAsString)
