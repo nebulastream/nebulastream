@@ -11,10 +11,6 @@
 # same exceptions and messages; the IPv6 step only validates the text (ipaddress._nes_check_ipv6), as a 128-bit IPv6
 # value does not fit into a Codon int.
 #
-# quote and quote_from_bytes rebind a parameter to a value of another type (`string = string.encode(...)` makes a str
-# into bytes, `safe = safe.encode(...)` the same). A compiled variable has one type. The overlay gives the new value a
-# new name. The results are the same.
-#
 # _Quoter subclasses dict without types, so its key and value types and the type of its field safe stay unbound and
 # default to NoneType. The overlay names them: bytes values (int) to quoted text (str), safe a set of byte values.
 
@@ -100,43 +96,3 @@ class _Quoter(Dict[int, str]):
         self[b] = res
         return res
 
-
-def quote(string, safe='/', encoding=None, errors=None):
-    if isinstance(string, str):
-        if not string:
-            return string
-        if encoding is None:
-            encoding = 'utf-8'
-        if errors is None:
-            errors = 'strict'
-        return quote_from_bytes(string.encode(encoding, errors), safe)
-    else:
-        if encoding is not None:
-            raise TypeError("quote() doesn't support 'encoding' for bytes")
-        if errors is not None:
-            raise TypeError("quote() doesn't support 'errors' for bytes")
-        return quote_from_bytes(string, safe)
-
-
-def quote_from_bytes(bs, safe='/'):
-    if not isinstance(bs, (bytes, bytearray)):
-        raise TypeError("quote_from_bytes() expected bytes")
-    if not bs:
-        return ''
-    if isinstance(safe, str):
-        # Normalize 'safe' by converting to bytes and removing non-ASCII chars
-        safe_bytes = safe.encode('ascii', 'ignore')
-    else:
-        # List comprehensions are faster than generator expressions.
-        safe_bytes = bytes([c for c in safe if c < 128])
-    if not bs.rstrip(_ALWAYS_SAFE_BYTES + safe_bytes):
-        return bs.decode()
-    quoter = _byte_quoter_factory(safe_bytes)
-    if (bs_len := len(bs)) < 200_000:
-        return ''.join(map(quoter, bs))
-    else:
-        # This saves memory - https://github.com/python/cpython/issues/95865
-        chunk_size = math.isqrt(bs_len)
-        chunks = [''.join(map(quoter, bs[i:i+chunk_size]))
-                  for i in range(0, bs_len, chunk_size)]
-        return ''.join(chunks)
