@@ -1,0 +1,126 @@
+# name: operator/aggregation/GroupByExpression.test
+# description: Tests expressions as GROUP BY keys
+# groups: [Aggregation]
+
+
+CREATE LOGICAL SOURCE input(a INT32 NOT NULL, b INT32, name VARSIZED NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR input TYPE File;
+ATTACH INLINE
+1,10,x,100
+2,,yy,110
+3,10,zz,120
+4,20,w,130
+5,,x,210
+7,30,x,220
+
+# Arithmetic key that the SELECT list does not contain.
+SELECT start, COUNT(*) AS n FROM input GROUP BY a % 2 WINDOW TUMBLING(ts, SIZE 100 MS) INTO File();
+----
+100,2
+100,2
+200,2
+
+# The window clause can come first.
+SELECT start, SUM(a) AS total FROM input WINDOW TUMBLING(ts, SIZE 100 MS) GROUP BY a % 2 INTO File();
+----
+100,4
+100,6
+200,12
+
+# The SELECT list can use the key expression, also inside of a larger expression.
+SELECT a % 2 AS parity, a % 2 + 10 AS shifted, SUM(a) AS total FROM input GROUP BY a % 2 WINDOW TUMBLING(ts, SIZE 100 MS) INTO File();
+----
+1,11,4
+0,10,6
+1,11,12
+
+# Without an alias, the output field has the text of the key expression as its name.
+SELECT a % 2, COUNT(*) AS n FROM input GROUP BY a % 2 WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+1,4
+0,2
+
+SELECT "A % 2" AS parity FROM (SELECT a % 2, COUNT(*) FROM input GROUP BY a % 2 WINDOW TUMBLING(ts, SIZE 1 SEC)) INTO File();
+----
+1
+0
+
+# Field keys, expression keys, and an expression as aggregation argument.
+SELECT name, SUM(a * 2) AS total FROM input GROUP BY name, a > 4 WINDOW TUMBLING(ts, SIZE 200 MS) INTO File();
+----
+x,2
+yy,4
+zz,6
+w,8
+x,24
+
+# Predicates and functions as keys. NULL keys form one group.
+SELECT COUNT(*) AS n FROM input GROUP BY b IS NULL WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+2
+4
+
+SELECT COUNT(*) AS n FROM input GROUP BY b + 1 WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+2
+2
+1
+1
+
+SELECT COUNT(*) AS n FROM input GROUP BY a BETWEEN 2 AND 4 WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+3
+3
+
+SELECT COUNT(*) AS n FROM input GROUP BY OCTET_LENGTH(name) WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+4
+2
+
+SELECT CONCAT(name, name) AS twice, COUNT(*) AS n FROM input GROUP BY CONCAT(name, name) WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+xx,3
+yyyy,1
+zzzz,1
+ww,1
+
+# A parenthesized list and qualified fields.
+SELECT name, COUNT(*) AS n FROM input GROUP BY (name, a % 2) WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+x,3
+yy,1
+zz,1
+w,1
+
+SELECT input.a % 2 AS parity, COUNT(*) AS n FROM input GROUP BY (input.a % 2) WINDOW TUMBLING(ts, SIZE 1 SEC) HAVING n > 2 INTO File();
+----
+1,4
+
+# The SELECT list can only use the key expression and not its fields.
+SELECT a, COUNT(*) AS n FROM input GROUP BY a % 2 WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+ERROR 2000 "column "a" is only part of the GROUP BY key A % 2: select A % 2, add "a" to the GROUP BY clause, or use it in an aggregate function"
+
+SELECT b, COUNT(*) AS n FROM input GROUP BY a % 2 WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+ERROR 2000 "column "b" must appear in the GROUP BY clause"
+
+SELECT COUNT(*) AS n FROM input GROUP BY SUM(a) WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+ERROR 2000 "Aggregate functions are not allowed in GROUP BY"
+
+SELECT COUNT(*) AS n FROM input GROUP BY 1 WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+ERROR 2000 "GROUP BY does not support the literal 1"
+
+SELECT COUNT(*) AS n FROM input GROUP BY (a AS x, b) WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+ERROR 2000 "GROUP BY does not support an alias"
+
+SELECT COUNT(*) AS n FROM input GROUP BY (a, b) = (b, a) WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+ERROR 2000 "Row values are only supported as a list of keys in GROUP BY"
+
+SELECT COUNT(*) AS n FROM input GROUP BY NULL WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+ERROR 2000 "Unsupported key in the GROUP BY clause"
