@@ -164,3 +164,34 @@ nautilus::If(
 ```
 
 `Return`, `Break` and `Continue` leave the lambda with a C++ exception, so the lambda must not be `noexcept`, and a `catch (...)` around it must rethrow.
+
+## Declaring What a Called Function Does
+
+Traced code calls C++ functions with `nautilus::invoke`.
+Nautilus does not see what such a function does, so it assumes that the function may throw, and that it reads and writes any memory.
+A declaration rules this out:
+
+```cpp
+nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getTotalNumberOfRecordsProxy, pagedVectorBuffer.asArg());
+```
+
+| Declaration    | The function                                                            | Example                                    |
+|----------------|-------------------------------------------------------------------------|--------------------------------------------|
+| `no_throw`     | never throws, so the call needs no exception handling                   | setting the metadata of a `TupleBuffer`    |
+| `readonly`     | writes no memory, so nautilus may merge equal calls without a write in between | reading the metadata of a `TupleBuffer` |
+| `pure`         | neither reads nor writes memory, so nautilus may also move the call out of a loop | the year of a timestamp          |
+| `arg_mem_only` | accesses only memory that its pointer arguments point to                | hashing the bytes of a `VARSIZED` value    |
+
+Nautilus merges, moves or drops a call only if it is declared `no_throw` as well.
+
+**A wrong declaration is undefined behavior.** If in doubt, declare less:
+
+- A function that allocates memory or a buffer throws if there is none left, so it is not `no_throw`.
+  `INVARIANT` and `PRECONDITION` terminate the process and do not throw.
+- Copying a `TupleBuffer` writes to its reference counter, so a function that does so is not `readonly`.
+  This includes `loadChildBuffer` and `ChainedHashMap::load`. `TupleBuffer::withChildBuffer` and `PagedVector::load` do not copy it.
+- A function that follows a pointer in the memory of its argument, such as the control block of a `TupleBuffer`, is not `arg_mem_only`.
+
+The nautilus option `engine.checkDeclarations=true` checks the declarations at runtime with the AsmJit and TBC backends.
+It finds a `no_throw` function that throws, and a `pure` or `readonly` function that returns something else when it is called twice.
+It does not find a `readonly` function that writes to memory.

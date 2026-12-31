@@ -22,6 +22,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
+#include <nautilus/effects.hpp>
 #include <nautilus/function.hpp>
 #include <openssl/evp.h>
 #include <Arena.hpp>
@@ -81,7 +82,7 @@ VarVal FromBase64PhysicalFunction::execute(const Record& record, ArenaRef& arena
     const auto maxOutputSize = inputSize / nautilus::val<uint64_t>(4) * nautilus::val<uint64_t>(3);
     auto output = arena.allocateVariableSizedData(maxOutputSize);
 
-    auto actualSize = nautilus::invoke(decodeBase64, inputValue.getContent(), inputSize, output.getContent());
+    auto actualSize = nautilus::invoke<nautilus::no_throw>(decodeBase64, inputValue.getContent(), inputSize, output.getContent());
     return VariableSizedData(output.getContent(), actualSize);
 }
 

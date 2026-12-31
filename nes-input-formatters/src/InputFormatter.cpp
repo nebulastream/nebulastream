@@ -37,6 +37,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <nautilus/control_flow.hpp>
+#include <nautilus/effects.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
@@ -469,7 +470,7 @@ void InputFormatter::readBuffer(
     const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild)
 {
     /// @Note: the order below is important
-    const nautilus::val<IndexPhaseResult*> indexPhaseResult = nautilus::invoke(getIndexPhaseResult);
+    const nautilus::val<IndexPhaseResult*> indexPhaseResult = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getIndexPhaseResult);
 
     /// a buffer that only contains data from a single tuple may connect two buffers that delimit tuples
     /// we count such a spanning tuple as a leading spanning tuple

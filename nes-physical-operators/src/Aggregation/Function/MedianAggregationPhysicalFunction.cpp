@@ -35,6 +35,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <fmt/format.h>
 #include <nautilus/control_flow.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/std/cstring.h>
 #include <AggregationPhysicalFunctionRegistry.hpp>
 #include <ErrorHandling.hpp>
@@ -78,7 +79,7 @@ void MedianAggregationPhysicalFunction::lift(
                 /// Skipping the first byte (null); the paged vector lives right after it.
                 const auto memArea = static_cast<nautilus::val<int8_t*>>(aggregationState + nautilus::val<uint64_t>{1});
                 OwnedNautilusBuffer pagedVecBuffer;
-                nautilus::invoke(
+                nautilus::invoke<nautilus::no_throw>(
                     +[](TupleBuffer* parent, TupleBuffer* out, const uint32_t* indexPtr)
                     { *out = parent->loadChildBuffer(ChildBufferIndex{*indexPtr}); },
                     parentBuffer.asArg(),
@@ -94,7 +95,7 @@ void MedianAggregationPhysicalFunction::lift(
         /// Load the paged vector buffer from the parent via the stored child index
         const auto memArea = static_cast<nautilus::val<int8_t*>>(aggregationState);
         OwnedNautilusBuffer pagedVecBuffer;
-        nautilus::invoke(
+        nautilus::invoke<nautilus::no_throw>(
             +[](TupleBuffer* parent, TupleBuffer* out, const uint32_t* indexPtr)
             { *out = parent->loadChildBuffer(ChildBufferIndex{*indexPtr}); },
             parentBuffer.asArg(),
@@ -174,14 +175,14 @@ Record MedianAggregationPhysicalFunction::lower(
             auto memArea = static_cast<nautilus::val<int8_t*>>(
                 aggregationState + nautilus::val<uint64_t>{static_cast<uint64_t>(inputType.nullable)});
             OwnedNautilusBuffer pagedVecBuffer;
-            nautilus::invoke(
+            nautilus::invoke<nautilus::no_throw>(
                 +[](TupleBuffer* parent, TupleBuffer* out, const uint32_t* indexPtr)
                 { *out = parent->loadChildBuffer(ChildBufferIndex{*indexPtr}); },
                 parentBuffer.asArg(),
                 pagedVecBuffer.asArg(),
                 static_cast<nautilus::val<uint32_t*>>(memArea));
 
-            const auto numberOfEntries = invoke(
+            const auto numberOfEntries = nautilus::invoke<nautilus::readonly, nautilus::no_throw>(
                 +[](const TupleBuffer* pagedVectorBuffer)
                 {
                     const auto pagedVector = PagedVector::load(*pagedVectorBuffer);

@@ -22,6 +22,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
+#include <nautilus/effects.hpp>
 #include <nautilus/function.hpp>
 #include <openssl/evp.h>
 #include <Arena.hpp>
@@ -66,7 +67,7 @@ VarVal ToBase64PhysicalFunction::execute(const Record& record, ArenaRef& arena) 
     const auto maxOutputSize = encodedSize + nautilus::val<uint64_t>(1);
     auto output = arena.allocateVariableSizedData(maxOutputSize);
 
-    auto actualSize = nautilus::invoke(encodeBase64, inputValue.getContent(), inputSize, output.getContent());
+    auto actualSize = nautilus::invoke<nautilus::no_throw>(encodeBase64, inputValue.getContent(), inputSize, output.getContent());
 
     /// The VariableSizedData length excludes the NUL terminator written by EVP_EncodeBlock.
     return VariableSizedData(output.getContent(), actualSize);

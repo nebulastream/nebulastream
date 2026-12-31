@@ -31,6 +31,7 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <nautilus/effects.hpp>
 #include <nautilus/function.hpp>
 #include <ErrorHandling.hpp>
 #include <OperatorState.hpp>
@@ -64,8 +65,8 @@ ExecutionContext::ExecutionContext(
     const nautilus::val<Arena*>& arena,
     const OperatorHandlers* operatorHandlers)
     : pipelineContext(pipelineContext)
-    , workerThreadId(nautilus::invoke(getWorkerThreadIdProxy, pipelineContext))
-    , pipelineId(nautilus::invoke(getPipelineIdProxy, pipelineContext))
+    , workerThreadId(nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getWorkerThreadIdProxy, pipelineContext))
+    , pipelineId(nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getPipelineIdProxy, pipelineContext))
     , pipelineMemoryProvider(arena, invoke(getBufferProviderProxy, pipelineContext))
     , originId(INVALID<OriginId>)
     , watermarkTs(uint64_t{0})
@@ -152,7 +153,7 @@ nautilus::val<OperatorHandler*> ExecutionContext::getGlobalOperatorHandler(const
         return nautilus::val<OperatorHandler*>(handler->second.get());
     }
     const auto handlerIndexValue = nautilus::val<uint64_t>(handlerIndex.getRawValue());
-    return nautilus::invoke(getGlobalOperatorHandlerProxy, pipelineContext, handlerIndexValue);
+    return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getGlobalOperatorHandlerProxy, pipelineContext, handlerIndexValue);
 }
 
 }
