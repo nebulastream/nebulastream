@@ -51,9 +51,9 @@ VarVal CharLengthPhysicalFunction::execute(const Record& record, ArenaRef& arena
     nautilus::For(
         nautilus::val<uint64_t>{0},
         size,
-        [&](const nautilus::val<uint64_t>& i)
+        [&](const nautilus::val<uint64_t>& index)
         {
-            const nautilus::val<int8_t> byte = *(ptr + i);
+            const nautilus::val<int8_t> byte = *(ptr + index);
             const auto isLeading = (byte & nautilus::val<int8_t>(utf8ContinuationMask)) != nautilus::val<int8_t>(utf8ContinuationPattern);
             count = count + nautilus::select(isLeading, nautilus::val<uint64_t>(1), nautilus::val<uint64_t>(0));
         });

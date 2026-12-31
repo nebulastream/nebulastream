@@ -114,13 +114,17 @@ nautilus::val<bool> VariableSizedData::operator!() const
 [[nodiscard]] nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& oss, const VariableSizedData& variableSizedData)
 {
     oss << "Size(" << variableSizedData.size << "): ";
-    for (nautilus::val<uint32_t> i = 0; i < variableSizedData.size; ++i)
-    {
-        const nautilus::val<int> byte = readValueFromMemRef<int8_t>((variableSizedData.getContent() + i)) & nautilus::val<int>(0xff);
-        oss << nautilus::hex;
-        oss.operator<<(byte);
-        oss << " ";
-    }
+    nautilus::For(
+        nautilus::val<uint64_t>{0},
+        variableSizedData.size,
+        [&](const nautilus::val<uint64_t>& index)
+        {
+            const nautilus::val<int> byte
+                = readValueFromMemRef<int8_t>((variableSizedData.getContent() + index)) & nautilus::val<int>(0xff);
+            oss << nautilus::hex;
+            oss.operator<<(byte);
+            oss << " ";
+        });
     return oss;
 }
 }

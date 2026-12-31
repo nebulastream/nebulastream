@@ -257,37 +257,44 @@ VarVal VarVal::select(const nautilus::val<bool>& condition, const VarVal& trueVa
 
 nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const VarVal& varVal)
 {
-    if (varVal.null)
+    const auto printValue = [&]
     {
-        return os << "NULL";
+        std::visit(
+            [&os]<typename T>(T& value)
+            {
+                /// If the T is of type uint8_t or int8_t, we want to convert it to an integer to print it as an integer and not as a char
+                using Tremoved = std::remove_cvref_t<T>;
+                if constexpr (
+                    std::is_same_v<Tremoved, nautilus::val<uint8_t>> || std::is_same_v<Tremoved, nautilus::val<int8_t>>
+                    || std::is_same_v<Tremoved, nautilus::val<unsigned char>> || std::is_same_v<Tremoved, nautilus::val<char>>)
+                {
+                    os.operator<<(static_cast<nautilus::val<int>>(value));
+                }
+                else if constexpr (requires(T::basic_type type) { os << (nautilus::val<typename T::basic_type>(type)); })
+                {
+                    os.operator<<(nautilus::val<typename T::basic_type>(value));
+                }
+                else if constexpr (requires { operator<<(os, value); })
+                {
+                    operator<<(os, value);
+                }
+                else
+                {
+                    throw UnknownOperation();
+                    std::unreachable();
+                }
+            },
+            varVal.value);
+    };
+    if (varVal.nullable)
+    {
+        nautilus::If(varVal.null, [&] { os << "NULL"; }, printValue);
     }
-
-    return std::visit(
-        [&os]<typename T>(T& value) -> nautilus::val<std::ostream>&
-        {
-            /// If the T is of type uint8_t or int8_t, we want to convert it to an integer to print it as an integer and not as a char
-            using Tremoved = std::remove_cvref_t<T>;
-            if constexpr (
-                std::is_same_v<Tremoved, nautilus::val<uint8_t>> || std::is_same_v<Tremoved, nautilus::val<int8_t>>
-                || std::is_same_v<Tremoved, nautilus::val<unsigned char>> || std::is_same_v<Tremoved, nautilus::val<char>>)
-            {
-                return os.operator<<(static_cast<nautilus::val<int>>(value));
-            }
-            else if constexpr (requires(T::basic_type type) { os << (nautilus::val<typename T::basic_type>(type)); })
-            {
-                return os.operator<<(nautilus::val<typename T::basic_type>(value));
-            }
-            else if constexpr (requires { operator<<(os, value); })
-            {
-                return operator<<(os, value);
-            }
-            else
-            {
-                throw UnknownOperation();
-                std::unreachable();
-            }
-        },
-        varVal.value);
+    else
+    {
+        printValue();
+    }
+    return os;
 }
 
 #define DEFINE_OPERATOR_VAR_VAL_BINARY(operatorName, op) \

@@ -89,15 +89,18 @@ nautilus::val<bool> operator==(const Record& lhs, const Record& rhs)
         return false;
     }
 
+    /// Combine the comparisons of all fields into one value, as returning at the first difference would be a branch on a traced value.
+    nautilus::val<bool> equal = true;
     for (const auto& [fieldName, value] : nautilus::static_iterable(lhs.recordFields))
     {
-        if (not rhs.hasField(fieldName) or value != rhs.read(fieldName))
+        if (not rhs.hasField(fieldName))
         {
             return false;
         }
+        equal = equal and not(value != rhs.read(fieldName)).isTrue();
     }
 
-    return true;
+    return equal;
 }
 
 }

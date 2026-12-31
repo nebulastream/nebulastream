@@ -47,12 +47,15 @@ void ScanPhysicalOperator::rawScan(ExecutionContext& executionCtx, RecordBuffer&
 {
     auto inputFormatterBufferRef = std::dynamic_pointer_cast<InputFormatter>(this->bufferRef);
 
-    /// A native branch: the open return state is plain C++ state that decides which code follows, so each outcome needs a path of its own.
-    if (not inputFormatterBufferRef->indexBuffer(recordBuffer, executionCtx.pipelineMemoryProvider.arena))
-    {
-        executionCtx.setOpenReturnState(OpenReturnState::REPEAT);
-        return;
-    }
+    /// Leave the whole pipeline function if the task has to be repeated: neither the child operators nor close() may run on this buffer,
+    /// as close() may emit a buffer in an unfinished state.
+    nautilus::If(
+        not inputFormatterBufferRef->indexBuffer(recordBuffer, executionCtx.pipelineMemoryProvider.arena),
+        [&]
+        {
+            executionCtx.repeatTask(recordBuffer);
+            nautilus::Return();
+        });
 
     /// call open on all child operators
     openChild(executionCtx, recordBuffer);
@@ -84,9 +87,9 @@ void ScanPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& re
     nautilus::For(
         nautilus::val<uint64_t>{0},
         numberOfRecords,
-        [&](nautilus::val<uint64_t>& i)
+        [&](nautilus::val<uint64_t>& recordIndex)
         {
-            auto record = bufferRef->readRecord(projections, recordBuffer, i);
+            auto record = bufferRef->readRecord(projections, recordBuffer, recordIndex);
             executeChild(executionCtx, record);
         });
 }

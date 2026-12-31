@@ -31,6 +31,7 @@
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
 #include <function.hpp>
+#include <val.hpp>
 
 namespace NES
 {
