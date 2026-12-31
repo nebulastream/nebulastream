@@ -143,6 +143,15 @@ public:
         const std::function<void(nautilus::val<AbstractHashMapEntry*>&)>& onInsert,
         const nautilus::val<AbstractBufferProvider*>& bufferProvider) override;
     nautilus::val<AbstractHashMapEntry*> findEntry(const nautilus::val<AbstractHashMapEntry*>& otherEntry) override;
+
+    /// The same for callers that know that the other entry is one of a chained hash map.
+    void insertOrUpdateEntry(
+        const nautilus::val<ChainedHashMapEntry*>& otherEntry,
+        const std::function<void(nautilus::val<AbstractHashMapEntry*>&)>& onUpdate,
+        const std::function<void(nautilus::val<AbstractHashMapEntry*>&)>& onInsert,
+        const nautilus::val<AbstractBufferProvider*>& bufferProvider);
+    [[nodiscard]] nautilus::val<ChainedHashMapEntry*> findEntry(const nautilus::val<ChainedHashMapEntry*>& otherEntry) const;
+
     [[nodiscard]] EntryIterator begin() const;
     [[nodiscard]] EntryIterator end() const;
 

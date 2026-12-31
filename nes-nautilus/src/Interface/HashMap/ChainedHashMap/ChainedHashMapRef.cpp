@@ -209,6 +209,11 @@ nautilus::val<AbstractHashMapEntry*> ChainedHashMapRef::findEntry(const nautilus
     return entryRef;
 }
 
+nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findEntry(const nautilus::val<ChainedHashMapEntry*>& otherEntry) const
+{
+    return findEntry(ChainedEntryRef{otherEntry, buffer, config.fieldKeys, config.fieldValues});
+}
+
 nautilus::val<AbstractHashMapEntry*> ChainedHashMapRef::findOrCreateEntry(
     const Record& recordKey,
     const std::function<void(nautilus::val<AbstractHashMapEntry*>&)>& onInsert,
@@ -252,9 +257,18 @@ void ChainedHashMapRef::insertOrUpdateEntry(
     const std::function<void(nautilus::val<AbstractHashMapEntry*>&)>& onInsert,
     const nautilus::val<AbstractBufferProvider*>& bufferProvider)
 {
-    /// Finding the entry. If entry contains nullptr, there does not exist a key with the same values.
     const auto chainEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(otherEntry);
-    const ChainedEntryRef otherEntryRef{chainEntry, buffer, config.fieldKeys, config.fieldValues};
+    insertOrUpdateEntry(chainEntry, onUpdate, onInsert, bufferProvider);
+}
+
+void ChainedHashMapRef::insertOrUpdateEntry(
+    const nautilus::val<ChainedHashMapEntry*>& otherEntry,
+    const std::function<void(nautilus::val<AbstractHashMapEntry*>&)>& onUpdate,
+    const std::function<void(nautilus::val<AbstractHashMapEntry*>&)>& onInsert,
+    const nautilus::val<AbstractBufferProvider*>& bufferProvider)
+{
+    /// Finding the entry. If entry contains nullptr, there does not exist a key with the same values.
+    const ChainedEntryRef otherEntryRef{otherEntry, buffer, config.fieldKeys, config.fieldValues};
     const auto entryRef = findEntry(otherEntryRef);
     nautilus::If(
         entryRef != nullptr,
@@ -499,25 +513,20 @@ ChainedHashMapRef::EntryIterator& ChainedHashMapRef::EntryIterator::operator++()
     const auto loadNextPage = [&]
     {
         ++pageIndex;
-        nautilus::val<PageCounts> args;
         currentEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(nautilus::invoke<nautilus::no_throw>(
-            +[](TupleBuffer* buffer, const uint64_t pageIndexVal, const uint64_t indexOnPageVal, PageCounts* args)
+            +[](const TupleBuffer* buffer, const uint64_t pageIndexVal, const uint64_t indexOnPageVal)
             {
-                const auto chm = ChainedHashMap::load(*buffer);
-                /// get number of pages in chained hash map
-                args->numPages = chm.getNumberOfPages();
-                /// get first page
-                const auto& page = chm.getPage(pageIndexVal);
-                /// get number of tuples in page
-                args->numTuplesInPage = chm.getPage(pageIndexVal).getNumberOfTuples();
-                /// get entry
+                const auto& page = ChainedHashMap::load(*buffer).getPage(pageIndexVal);
                 return page.getAvailableMemoryArea().subspan(indexOnPageVal * sizeof(ChainedHashMapEntry)).data();
             },
             buffer.asArg(),
             pageIndex,
-            indexOnPage,
-            &args));
-        numberOfTuplesInCurrentPage = args.get(&PageCounts::numTuplesInPage);
+            indexOnPage));
+        numberOfTuplesInCurrentPage = nautilus::invoke<nautilus::no_throw>(
+            +[](const TupleBuffer* buffer, const uint64_t pageIndexVal)
+            { return ChainedHashMap::load(*buffer).getPage(pageIndexVal).getNumberOfTuples(); },
+            buffer.asArg(),
+            pageIndex);
     };
     nautilus::If(
         indexOnPage >= numberOfTuplesInCurrentPage,

@@ -71,8 +71,10 @@ protected:
     /// Finds the entry of otherHashMap with the key of entryRef, or nullptr. Use it instead of findEntry: an entry with a NULL key
     /// has no partner, although findEntry returns the NULL entry of the other side for it. Only the preserved side of an outer join
     /// stores entries with a NULL key (see HJBuildPhysicalOperator).
-    [[nodiscard]] static nautilus::val<AbstractHashMapEntry*> findPartner(
-        ChainedHashMapRef& otherHashMap, const ChainedHashMapRef::ChainedEntryRef& entryRef, const ChainedHashMapConfig& hashMapConfig);
+    [[nodiscard]] static nautilus::val<ChainedHashMapEntry*> findPartner(
+        const ChainedHashMapRef& otherHashMap,
+        const ChainedHashMapRef::ChainedEntryRef& entryRef,
+        const ChainedHashMapConfig& hashMapConfig);
 
     /// Whether a key field of the entry is NULL
     [[nodiscard]] static nautilus::val<bool>

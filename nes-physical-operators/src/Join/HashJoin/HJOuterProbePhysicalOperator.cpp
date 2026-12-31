@@ -129,7 +129,7 @@ void HJOuterProbePhysicalOperator::performNullFillProbe(
                         [&](const nautilus::val<uint64_t>& innerIdx)
                         {
                             auto innerHashMapBuffer = recordBufferRef.getChild(innerOffset + innerIdx);
-                            ChainedHashMapRef innerHashMap{innerHashMapBuffer, innerHashMapConfig};
+                            const ChainedHashMapRef innerHashMap{innerHashMapBuffer, innerHashMapConfig};
 
                             matched = matched or (findPartner(innerHashMap, outerEntryRef, outerHashMapConfig) != nullptr);
                         });

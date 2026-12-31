@@ -90,10 +90,10 @@ HJProbePhysicalOperatorBase::keyContainsNull(const ChainedHashMapRef::ChainedEnt
     return containsNull;
 }
 
-nautilus::val<AbstractHashMapEntry*> HJProbePhysicalOperatorBase::findPartner(
-    ChainedHashMapRef& otherHashMap, const ChainedHashMapRef::ChainedEntryRef& entryRef, const ChainedHashMapConfig& hashMapConfig)
+nautilus::val<ChainedHashMapEntry*> HJProbePhysicalOperatorBase::findPartner(
+    const ChainedHashMapRef& otherHashMap, const ChainedHashMapRef::ChainedEntryRef& entryRef, const ChainedHashMapConfig& hashMapConfig)
 {
-    nautilus::val<AbstractHashMapEntry*> partner{nullptr};
+    nautilus::val<ChainedHashMapEntry*> partner{nullptr};
     nautilus::If(not keyContainsNull(entryRef, hashMapConfig), [&] { partner = otherHashMap.findEntry(entryRef.entryRef); });
     return partner;
 }
@@ -116,7 +116,7 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
         [&](const nautilus::val<uint64_t>& leftHashMapIndex)
         {
             auto leftHashMapBuffer = recordBuffer.getChild(leftHashMapIndex);
-            ChainedHashMapRef leftHashMap{leftHashMapBuffer, leftHashMapConfig};
+            const ChainedHashMapRef leftHashMap{leftHashMapBuffer, leftHashMapConfig};
             nautilus::For(
                 nautilus::val<uint64_t>{0},
                 rightNumberOfHashMaps,
@@ -141,10 +141,7 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
                                 [&]
                                 {
                                     const ChainedHashMapRef::ChainedEntryRef leftEntryRef{
-                                        static_cast<nautilus::val<ChainedHashMapEntry*>>(leftEntry),
-                                        leftHashMapBuffer,
-                                        leftHashMapConfig.fieldKeys,
-                                        leftHashMapConfig.fieldValues};
+                                        leftEntry, leftHashMapBuffer, leftHashMapConfig.fieldKeys, leftHashMapConfig.fieldValues};
                                     const PagedVectorRef leftPagedVector = loadEntryPagedVector(leftEntryRef, leftTupleLayout);
 
                                     auto leftIt = leftPagedVector.begin();
