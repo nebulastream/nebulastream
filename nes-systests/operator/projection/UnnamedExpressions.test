@@ -1,0 +1,68 @@
+# name: operator/projection/UnnamedExpressions.test
+# description: Tests expressions without an alias in the SELECT list
+# groups: [Projection]
+
+
+CREATE LOGICAL SOURCE input(a INT32 NOT NULL, b INT32 NOT NULL, name VARSIZED NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR input TYPE File;
+ATTACH INLINE
+1,10,x,100
+2,20,yy,110
+3,30,x,200
+
+SELECT a % 2 FROM input INTO File();
+----
+1
+0
+1
+
+# The columns keep their order, also next to fields and columns with an alias.
+SELECT a % 2, ts, a + b, b AS renamed, a * b AS product, name FROM input INTO File();
+----
+1,100,11,10,10,x
+0,110,22,20,40,yy
+1,200,33,30,90,x
+
+# Predicates, functions, casts and literals.
+SELECT a > 1, NOT a = 1, OCTET_LENGTH(name), a IS NULL, CASTTOTYPE(a AS FLOAT64) / 2.0, -a, 7 FROM input INTO File();
+----
+false,false,1,false,0.5,-1,7
+true,true,2,false,1.0,-2,7
+true,true,1,false,1.5,-3,7
+
+SELECT *, a + b FROM input INTO File();
+----
+1,10,x,100,11
+2,20,yy,110,22
+3,30,x,200,33
+
+# The output field has the text of the expression as its name.
+SELECT "A % 2" AS parity FROM (SELECT a % 2 FROM input) INTO File();
+----
+1
+0
+1
+
+# The name of a field cannot contain a dot.
+SELECT "A * 1_5" AS scaled FROM (SELECT a * 1.5 FROM input) INTO File();
+----
+1.5
+3.0
+4.5
+
+SELECT "CONCAT(NAME, NAME)" AS twice FROM (SELECT CONCAT(name, name) FROM input) INTO File();
+----
+xx
+yyyy
+xx
+
+# Functions of aggregations.
+SELECT start, ABS(SUM(a)), SUM(b) + INT32(1), COUNT(*) AS n FROM input WINDOW TUMBLING(ts, SIZE 100 MS) INTO File();
+----
+100,3,31,2
+200,3,31,1
+
+# Two columns cannot have the same name.
+SELECT a % 2, a % 2 FROM input INTO File();
+----
+ERROR 2003

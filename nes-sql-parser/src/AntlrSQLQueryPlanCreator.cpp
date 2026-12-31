@@ -301,6 +301,15 @@ void validateSourceQualifiers(const AntlrSQLHelper& helper)
     }
 }
 
+/// The name of an output field without an alias is the text of its expression.
+/// An identifier must not contain a dot, and quotes at its ends have a meaning, so literals such as 1.5 need a replacement for them.
+Identifier nameAfterExpression(const LogicalFunction& expression)
+{
+    auto name = expression.explain(ExplainVerbosity::Short);
+    std::ranges::replace_if(name, [](const char character) { return character == '.' or character == '"'; }, '_');
+    return bindIdentifier(std::move(name));
+}
+
 void validateAggregatedSelectList(AntlrSQLHelper& helper)
 {
     const auto isAvailableAfterAggregation = [&helper](const Identifier& field)
@@ -886,8 +895,7 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
                            {
                                if (!pair.first.has_value())
                                {
-                                   return ProjectionLogicalOperator::UnboundProjection{
-                                       bindIdentifier(pair.second.explain(ExplainVerbosity::Short)), pair.second};
+                                   return ProjectionLogicalOperator::UnboundProjection{nameAfterExpression(pair.second), pair.second};
                                }
                                return ProjectionLogicalOperator::UnboundProjection{pair.first.value(), pair.second};
                            });
@@ -1038,6 +1046,14 @@ void AntlrSQLQueryPlanCreator::exitNamedExpression(AntlrSQLParser::NamedExpressi
         helpers.top().functionBuilder.pop_back();
         helpers.top().addProjection(std::nullopt, expression);
         helpers.top().hasUnnamedAggregation = false;
+    }
+    /// Any other expression without a name (i8 % INT8(2)).
+    /// exitPrimaryQuery names the output field after the expression.
+    else if (context->name == nullptr and helper.isSelect and not helper.functionBuilder.empty())
+    {
+        auto expression = std::move(helper.functionBuilder.back());
+        helper.functionBuilder.pop_back();
+        helper.addProjection(std::nullopt, std::move(expression));
     }
     AntlrSQLBaseListener::exitNamedExpression(context);
 }
