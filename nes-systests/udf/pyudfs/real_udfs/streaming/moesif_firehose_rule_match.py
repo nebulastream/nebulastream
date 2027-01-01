@@ -1,8 +1,17 @@
 # codon-fuzz: entry=case_entry args=VARSIZED,VARSIZED,VARSIZED,VARSIZED,BOOLEAN returns=BOOLEAN
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs: [["{\"request\": {\"verb\": \"GET\", \"uri\": \"https://api.acme.io/v1/orders?limit=20\", \"headers\": {\"User-Agent\": \"okhttp/4.12.0\"}}, \"response\": {\"status\": 200, \"time\": 124}}", "response.status", "equals", "\"200\"", false], ["{\"request\": {\"verb\": \"POST\", \"uri\": \"https://api.acme.io/v1/payments\", \"headers\": {\"User-Agent\": \"Mozilla/5.0 (iPhone)\"}}, \"response\": {\"status\": 502, \"time\": 30001}}", "response.status", "between", "[500, 599]", false], ["{\"request\": {\"verb\": \"GET\", \"uri\": \"https://api.acme.io/v1/health\", \"headers\": {\"User-Agent\": \"ELB-HealthChecker/2.0\"}}, \"response\": {\"status\": 200, \"time\": 3}}", "request.headers.user-agent", "contains", "\"healthchecker\"", true], ["{\"request\": {\"verb\": \"DELETE\", \"uri\": \"https://api.acme.io/v1/users/77\"}, \"response\": {\"status\": 204, \"time\": 88}}", "REQUEST.Verb", "in", "[\"POST\", \"put\", \"delete\"]", true], ["{\"request\": {\"verb\": \"GET\", \"uri\": \"https://api.acme.io/v1/search?q=shoes\"}, \"response\": {\"status\": 200, \"time\": 1450}}", "response.time", "gt", "1000", false], ["{\"request\": {\"verb\": \"GET\", \"uri\": \"https://api.acme.io/v1/items\"}, \"response\": {\"status\": 200, \"body\": {\"items\": [{\"id\": \"sku-1\"}, {\"id\": \"sku-2\"}]}}}", "response.body.items.0.id", "not_equals", "\"sku-1\"", false], ["{\"user_id\": \"u-1042\", \"company_id\": \"acme\", \"metadata\": {\"plan\": \"enterprise\", \"trial\": false}}", "metadata.trial", "equals", "false", false], ["{\"user_id\": \"u-2201\", \"metadata\": {\"plan\": \"free\", \"seats\": 7}}", "metadata.seats", "lte", "\"5\"", false], ["{\"request\": {\"verb\": \"GET\", \"uri\": \"https://api.acme.io/v1/health\", \"headers\": {\"User-Agent\": \"ELB-HealthChecker/2.0\"}}, \"response\": {\"status\": 200, \"time\": 2}}", "request.headers.User-Agent", "contains", "\"healthchecker\"", false], ["{\"request\": {\"verb\": \"PUT\", \"uri\": \"https://api.acme.io/v1/carts/9\"}, \"response\": {\"status\": 404, \"time\": 41}}", "response.status", "equals", "\"200\"", false]]
-# real-udf: origin=streaming id=moesif_firehose_rule_match requires= wrapped=1 ported=0
-# Wrapper: case_entry builds the condition dict (operator, JSON value, ignore_case) and the event dict from JSON text, resolves the dotted path with get_path and applies OPERATORS[operator]. The sample paths all resolve and no row uses the regex operator (it needs a compiled pattern from the rule loader).
+# real-udf: origin=streaming id=moesif_firehose_rule_match requires= wrapped=1 ported=1
+# Ported: 27 lines replaced by 39, in four steps, because each Codon rejection hid the next one.
+# Ported: (1) The MISSING = object() sentinel became json.loads("null"), because Codon cannot unify object with a JSON
+# Ported: value. An absent path now looks like a JSON null; no sample row has a path that does not resolve.
+# Ported: (2) The OPERATORS dict of lambdas became the if chain _apply, because Codon cannot index a dict of
+# Ported: different lambda types with a run-time key. The regex operator raises KeyError, as no rule gives a pattern.
+# Ported: (3) _text no longer rebinds value to a str, and tests bool with isinstance.
+# Ported: (4) `value is None` became `value == None` in _text and _number: for Codon a JSON null is a Value, not None.
+# Wrapper: case_entry reads the event and the condition value from JSON text, resolves the dotted path with get_path and
+# Wrapper: applies the operator. The sample paths all resolve and no row uses the regex operator (it needs a compiled
+# Wrapper: pattern from the rule loader).
 # Imports: the original module's imports.
 
 import json
@@ -12,26 +21,35 @@ import re
 # Repository: https://github.com/Moesif/moesif-firehose-transform-lambda (commit 46a07ec24b2a2dc287f1b8eab3fbe0532e8e5ed4)
 # License: Apache-2.0
 # System: AWS Lambda (Kinesis/Firehose)
-# Copied verbatim (dedented when nested); imports of the original module are not repeated.
-
-MISSING = object()  # Distinguishes an absent field from a JSON null
+# Copied verbatim (dedented when nested), except the lines in "Ported"; imports of the original module are not repeated.
 
 
-OPERATORS = {
-    "equals": lambda c, a: _equals(a, c["value"], c["ignore_case"]),
-    "not_equals": lambda c, a: not _equals(a, c["value"], c["ignore_case"]),
-    "in": lambda c, a: any(_equals(a, v, c["ignore_case"]) for v in c["value"]),
-    "not_in": lambda c, a: not any(_equals(a, v, c["ignore_case"]) for v in c["value"]),
-    "regex": lambda c, a: c["regex"].search(_text(a, False)) is not None,
-    "contains": lambda c, a: _text(c["value"], c["ignore_case"]) in _text(a, c["ignore_case"]),
-    "gt": lambda c, a: _compare(a, c["value"], lambda x, y: x > y),
-    "gte": lambda c, a: _compare(a, c["value"], lambda x, y: x >= y),
-    "lt": lambda c, a: _compare(a, c["value"], lambda x, y: x < y),
-    "lte": lambda c, a: _compare(a, c["value"], lambda x, y: x <= y),
-    "between": lambda c, a: _between(a, c["value"]),
-    "exists": lambda c, a: True,   # Presence is checked before dispatch
-    "not_exists": lambda c, a: False,
-}
+def _apply(operator, value, ignore_case, a):
+    if operator == "equals":
+        return _equals(a, value, ignore_case)
+    if operator == "not_equals":
+        return not _equals(a, value, ignore_case)
+    if operator == "in":
+        return any(_equals(a, v, ignore_case) for v in value)
+    if operator == "not_in":
+        return not any(_equals(a, v, ignore_case) for v in value)
+    if operator == "contains":
+        return _text(value, ignore_case) in _text(a, ignore_case)
+    if operator == "gt":
+        return _compare(a, value, lambda x, y: x > y)
+    if operator == "gte":
+        return _compare(a, value, lambda x, y: x >= y)
+    if operator == "lt":
+        return _compare(a, value, lambda x, y: x < y)
+    if operator == "lte":
+        return _compare(a, value, lambda x, y: x <= y)
+    if operator == "between":
+        return _between(a, value)
+    if operator == "exists":
+        return True   # Presence is checked before dispatch
+    if operator == "not_exists":
+        return False
+    raise KeyError(operator)
 
 
 def get_path(payload, path):
@@ -43,23 +61,23 @@ def get_path(payload, path):
                 current = current[segment]
                 continue
             key = next((k for k in current
-                        if isinstance(k, str) and k.casefold() == segment.casefold()), MISSING)
-            if key is MISSING:
-                return MISSING
+                        if isinstance(k, str) and k.casefold() == segment.casefold()), None)
+            if key is None:
+                return json.loads("null")
             current = current[key]
         elif isinstance(current, list):
             try:
                 current = current[int(segment)]
             except (ValueError, IndexError):
-                return MISSING
+                return json.loads("null")
         else:
-            return MISSING
+            return json.loads("null")
     return current
 
 
 def _number(value):
     """Float, or None if not numeric. Booleans are not treated as numbers."""
-    if isinstance(value, bool) or value is None:
+    if isinstance(value, bool) or value == None:
         return None
     try:
         return float(value)
@@ -68,9 +86,12 @@ def _number(value):
 
 
 def _text(value, ignore_case):
-    if value is True or value is False or value is None:
-        value = json.dumps(value)  # Compare using JSON spelling: true/false/null
-    text = value if isinstance(value, str) else str(value)
+    if value == None:
+        text = "null"  # Compare using JSON spelling: true/false/null
+    elif isinstance(value, bool):
+        text = json.dumps(value)
+    else:
+        text = str(value)
     return text.casefold() if ignore_case else text
 
 
@@ -95,6 +116,5 @@ def _between(actual, bounds):
 
 
 def case_entry(event_json, path, operator, value_json, ignore_case):
-    condition = {"path": path, "operator": operator, "value": json.loads(value_json), "ignore_case": ignore_case}
     actual = get_path(json.loads(event_json), path)
-    return OPERATORS[operator](condition, actual)
+    return _apply(operator, json.loads(value_json), ignore_case, actual)
