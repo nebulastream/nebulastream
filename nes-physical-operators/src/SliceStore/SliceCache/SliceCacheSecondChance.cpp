@@ -55,8 +55,8 @@ SliceCacheSecondChance::EntryFound SliceCacheSecondChance::searchInCache(
     EntryFound result{.sliceCacheEntry = nullptr, .foundInCache = false};
     /// We assume that a timestamp is in the cache, if the timestamp is in the range of the slice, e.g., sliceStart <= timestamp < sliceEnd.
     nautilus::For(
-        nautilus::val<uint64_t>{0},
-        nautilus::val<uint64_t>{numberOfEntries},
+        0,
+        numberOfEntries,
         [&](const nautilus::val<uint64_t>& index)
         {
             nautilus::val<SliceCacheEntrySecondChance*> sliceCacheEntry = threadLocalStart + index;
@@ -105,8 +105,8 @@ NautilusBuffer SliceCacheSecondChance::getDataStructureRef(
             /// We must start at the current replacement index, as we have to replace the oldest entry.
             nautilus::val<uint64_t> replacementIndex = *replacementIndexPtr;
             nautilus::For(
-                nautilus::val<uint64_t>{0},
-                nautilus::val<uint64_t>{2 * numberOfEntries},
+                0,
+                2 * numberOfEntries,
                 [&](const nautilus::val<uint64_t>&)
                 {
                     const nautilus::val<SliceCacheEntrySecondChance*> replacementCandidate = threadLocalStart + replacementIndex;

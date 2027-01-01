@@ -48,6 +48,7 @@
 #include <Util/Ranges.hpp>
 #include <fmt/format.h>
 #include <nautilus/Engine.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/function.hpp>
 #include <nautilus/options.hpp>
 #include <nautilus/static.hpp>
@@ -201,59 +202,62 @@ void NautilusTestUtils::compileFillBufferFunction(
     {
         RecordBuffer recordBuffer{BorrowedNautilusBuffer::from(buffer)};
         nautilus::val<uint64_t> value = std::move(startForValues);
-        for (nautilus::val<uint64_t> i = 0; i < numberOfTuplesToFill; i = i + 1)
-        {
-            Record record;
-            for (nautilus::static_val<size_t> fieldIndex = 0; fieldIndex < std::ranges::size(schema); ++fieldIndex)
+        nautilus::For(
+            0,
+            numberOfTuplesToFill,
+            [&](const nautilus::val<uint64_t>& i)
             {
-                const auto field = *(std::ranges::begin(schema) + fieldIndex);
-                const auto physicalType = field.getDataType();
-                const auto& fieldName = field.getFullyQualifiedName();
-                if (not field.getDataType().isType(DataType::Type::VARSIZED))
+                Record record;
+                for (nautilus::static_val<size_t> fieldIndex = 0; fieldIndex < std::ranges::size(schema); ++fieldIndex)
                 {
-                    const auto varValue = createNautilusConstValue(value, physicalType.type);
-                    record.write(fieldName, VarVal(value));
-                    value += 1;
-                }
-                else if (field.getDataType().isType(DataType::Type::VARSIZED))
-                {
-                    const auto pointerToVarSizedData = nautilus::invoke(
-                        +[](TupleBuffer* inputBuffer, AbstractBufferProvider* bufferProviderVal, const uint64_t size)
-                        {
-                            INVARIANT(inputBuffer != nullptr, "InputTuplebuffer MUST NOT be null at this point");
-                            /// Creating a random string of the given size
-                            auto randchar = []() -> char
+                    const auto field = *(std::ranges::begin(schema) + fieldIndex);
+                    const auto physicalType = field.getDataType();
+                    const auto& fieldName = field.getFullyQualifiedName();
+                    if (not field.getDataType().isType(DataType::Type::VARSIZED))
+                    {
+                        const auto varValue = createNautilusConstValue(value, physicalType.type);
+                        record.write(fieldName, VarVal(value));
+                        value += 1;
+                    }
+                    else if (field.getDataType().isType(DataType::Type::VARSIZED))
+                    {
+                        const auto pointerToVarSizedData = nautilus::invoke(
+                            +[](TupleBuffer* inputBuffer, AbstractBufferProvider* bufferProviderVal, const uint64_t size)
                             {
-                                const std::string charset = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-                                const size_t maxIndex = (charset.size() - 1);
-                                /// NOLINTNEXTLINE(misc-predictable-rand) test data only
-                                return charset[rand() % maxIndex];
-                            };
-                            std::string randomString(size, 0);
-                            std::generate_n(randomString.begin(), size, randchar);
+                                INVARIANT(inputBuffer != nullptr, "InputTuplebuffer MUST NOT be null at this point");
+                                /// Creating a random string of the given size
+                                auto randchar = []() -> char
+                                {
+                                    const std::string charset = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+                                    const size_t maxIndex = (charset.size() - 1);
+                                    /// NOLINTNEXTLINE(misc-predictable-rand) test data only
+                                    return charset[rand() % maxIndex];
+                                };
+                                std::string randomString(size, 0);
+                                std::generate_n(randomString.begin(), size, randchar);
 
-                            /// Adding the random string to the buffer and returning the pointer to the data
-                            const auto varSizedAccess
-                                = TupleBufferRef::writeVarSized(*inputBuffer, *bufferProviderVal, std::as_bytes(std::span{randomString}));
-                            return TupleBufferRef::loadAssociatedVarSizedValue(*inputBuffer, varSizedAccess).data();
-                        },
-                        recordBuffer.getReference(),
-                        bufferProvider,
-                        sizeVarSizedDataVal);
+                                /// Adding the random string to the buffer and returning the pointer to the data
+                                const auto varSizedAccess = TupleBufferRef::writeVarSized(
+                                    *inputBuffer, *bufferProviderVal, std::as_bytes(std::span{randomString}));
+                                return TupleBufferRef::loadAssociatedVarSizedValue(*inputBuffer, varSizedAccess).data();
+                            },
+                            recordBuffer.getReference(),
+                            bufferProvider,
+                            sizeVarSizedDataVal);
 
-                    record.write(
-                        fieldName,
-                        VarVal(VariableSizedData(static_cast<nautilus::val<int8_t*>>(pointerToVarSizedData), sizeVarSizedDataVal)));
+                        record.write(
+                            fieldName,
+                            VarVal(VariableSizedData(static_cast<nautilus::val<int8_t*>>(pointerToVarSizedData), sizeVarSizedDataVal)));
+                    }
+                    else
+                    {
+                        throw UnknownDataType("Unsupported data type {}", physicalType);
+                    }
                 }
-                else
-                {
-                    throw UnknownDataType("Unsupported data type {}", physicalType);
-                }
-            }
-            auto currentIndex = nautilus::val<uint64_t>(outputIndex[i]);
-            memoryProviderInputBuffer->writeRecord(currentIndex, recordBuffer, record, bufferProvider);
-            recordBuffer.setNumRecords(i + 1);
-        }
+                auto currentIndex = nautilus::val<uint64_t>(outputIndex[i]);
+                memoryProviderInputBuffer->writeRecord(currentIndex, recordBuffer, record, bufferProvider);
+                recordBuffer.setNumRecords(i + 1);
+            });
     };
     /// NOLINTEND(performance-unnecessary-value-param)
 

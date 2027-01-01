@@ -37,6 +37,7 @@
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <gtest/gtest.h> /// NOLINT(misc-include-cleaner): consumed via macros expanded from rapidcheck/gtest.h
 #include <nautilus/Engine.hpp>
+#include <nautilus/control_flow.hpp>
 #include <DataStructureTestUtils.hpp>
 #include <TestableChainedHashMap.hpp>
 #include <static.hpp> /// NOLINT(misc-include-cleaner)
@@ -483,11 +484,7 @@ TEST(ChainedHashMapIteratorTest, emptyMapIsAnEmptyRange)
                 {
                     const ChainedHashMapRef ref{BorrowedNautilusBuffer::from(buffer), hashMapConfig};
                     nautilus::val<uint64_t> count = 0;
-                    for (const auto entry : ref)
-                    {
-                        std::ignore = entry;
-                        ++count;
-                    }
+                    nautilus::ForEach(ref, [&](const nautilus::val<ChainedHashMapEntry*>&) { ++count; });
                     return count;
                 }));
 

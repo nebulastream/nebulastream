@@ -23,7 +23,6 @@
 #include <Aggregation/AggregationOperatorHandler.hpp>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <DataTypes/DataTypesUtil.hpp>
-#include <Interface/ForEach.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapRef.hpp>
 #include <Interface/HashMap/HashMap.hpp>
@@ -92,7 +91,7 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
     ChainedHashMapRef finalHashMap{finalHashMapBufferRef, hashMapConfig};
 
     nautilus::For(
-        nautilus::val<uint64_t>{0},
+        0,
         numberOfHashMaps,
         [&](const nautilus::val<uint64_t>& curHashMapIdx)
         {
@@ -110,7 +109,7 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
                 hashMapNautilusBuffer.asArg());
             const BorrowedNautilusBuffer hashMapBufferRef = hashMapNautilusBuffer;
             const ChainedHashMapRef currentMap{hashMapBufferRef, hashMapConfig};
-            ForEach(
+            nautilus::ForEach(
                 currentMap,
                 [&](const nautilus::val<ChainedHashMapEntry*>& entry)
                 {
@@ -176,7 +175,7 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
         });
 
     /// Lowering, each aggregation state in the final hash map and passing the record to the child
-    ForEach(
+    nautilus::ForEach(
         finalHashMap,
         [&](const nautilus::val<ChainedHashMapEntry*>& entry)
         {

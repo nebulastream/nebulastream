@@ -88,17 +88,14 @@ void NLJOuterProbePhysicalOperator::performNullFillProbe(
 {
     const auto preservedFields = getOrderedFieldNames(preservedTupleLayout.getSchema());
 
-    auto preservedIt = preservedPagedVector.begin();
-    nautilus::For(
-        [] { },
-        [&] { return preservedIt != preservedPagedVector.end(); },
-        [&] { ++preservedIt; },
-        [&]
+    nautilus::ForEach(
+        preservedPagedVector,
+        [&](const Record& preservedRecord)
         {
             /// Check all inner-side slices for a matching tuple
             nautilus::val<bool> matched(false);
             nautilus::For(
-                nautilus::val<uint64_t>{0},
+                0,
                 innerNumberOfSliceEnds,
                 [&](const nautilus::val<uint64_t>& innerSliceIdx)
                 {
@@ -106,15 +103,12 @@ void NLJOuterProbePhysicalOperator::performNullFillProbe(
                     const auto innerPVRef = getPagedVectorBufferRef(operatorHandlerRef, innerSliceEnd, innerSide);
                     const PagedVectorRef innerPagedVector(BorrowedNautilusBuffer::from(innerPVRef), innerTupleLayout);
 
-                    auto innerIt = innerPagedVector.begin();
-                    nautilus::For(
-                        [] { },
-                        [&] { return innerIt != innerPagedVector.end(); },
-                        [&] { ++innerIt; },
-                        [&]
+                    nautilus::ForEach(
+                        innerPagedVector,
+                        [&](const Record& innerRecord)
                         {
                             const auto joinedKeyFields = createJoinedRecord(
-                                *preservedIt, *innerIt, windowStart, windowEnd, preservedKeyFieldNames, innerKeyFieldNames);
+                                preservedRecord, innerRecord, windowStart, windowEnd, preservedKeyFieldNames, innerKeyFieldNames);
                             nautilus::If(
                                 joinFunction.execute(joinedKeyFields, executionCtx.pipelineMemoryProvider.arena).isTrue(),
                                 [&]
@@ -131,7 +125,8 @@ void NLJOuterProbePhysicalOperator::performNullFillProbe(
                 not matched,
                 [&]
                 {
-                    auto nullRecord = createNullFilledJoinedRecord(*preservedIt, windowStart, windowEnd, preservedFields, nullSideSchema);
+                    auto nullRecord
+                        = createNullFilledJoinedRecord(preservedRecord, windowStart, windowEnd, preservedFields, nullSideSchema);
                     executeChild(executionCtx, nullRecord);
                 });
         });

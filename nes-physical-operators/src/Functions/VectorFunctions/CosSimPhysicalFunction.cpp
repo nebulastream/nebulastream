@@ -110,24 +110,16 @@ VarVal CosSimPhysicalFunction::execute(const Record& record, ArenaRef& arena) co
     const auto rightVal = rightPhysicalFunction.execute(record, arena);
 
     nautilus::val<double> similarity{0.0};
-    const auto computeSimilarity = [&]
-    {
-        const auto leftValue = leftVal.getRawValueAs<VariableSizedData>();
-        const auto rightValue = rightVal.getRawValueAs<VariableSizedData>();
-        similarity = nautilus::invoke(
-            computeCosineSimilarity, leftValue.getContent(), leftValue.getSize(), rightValue.getContent(), rightValue.getSize());
-    };
-
-    nautilus::val<bool> isNull{false};
-    if (outputType.nullable)
-    {
-        isNull = leftVal.isNull() or rightVal.isNull();
-        nautilus::If(not isNull, [&] { computeSimilarity(); });
-    }
-    else
-    {
-        computeSimilarity();
-    }
+    const nautilus::val<bool> isNull = outputType.nullable and (leftVal.isNull() or rightVal.isNull());
+    nautilus::If(
+        not isNull,
+        [&]
+        {
+            const auto leftValue = leftVal.getRawValueAs<VariableSizedData>();
+            const auto rightValue = rightVal.getRawValueAs<VariableSizedData>();
+            similarity = nautilus::invoke(
+                computeCosineSimilarity, leftValue.getContent(), leftValue.getSize(), rightValue.getContent(), rightValue.getSize());
+        });
     return VarVal{similarity, outputType.nullable, isNull}.castToType(outputType.type);
 }
 

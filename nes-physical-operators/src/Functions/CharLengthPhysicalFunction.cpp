@@ -49,7 +49,7 @@ VarVal CharLengthPhysicalFunction::execute(const Record& record, ArenaRef& arena
     constexpr auto utf8ContinuationPattern = static_cast<int8_t>(0x80);
     nautilus::val<uint64_t> count = 0;
     nautilus::For(
-        nautilus::val<uint64_t>{0},
+        0,
         size,
         [&](const nautilus::val<uint64_t>& index)
         {

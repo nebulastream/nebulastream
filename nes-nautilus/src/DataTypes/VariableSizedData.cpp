@@ -115,7 +115,7 @@ nautilus::val<bool> VariableSizedData::operator!() const
 {
     oss << "Size(" << variableSizedData.size << "): ";
     nautilus::For(
-        nautilus::val<uint64_t>{0},
+        0,
         variableSizedData.size,
         [&](const nautilus::val<uint64_t>& index)
         {

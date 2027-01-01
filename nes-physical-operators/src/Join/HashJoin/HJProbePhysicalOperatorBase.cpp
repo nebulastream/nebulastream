@@ -17,7 +17,6 @@
 #include <memory>
 #include <utility>
 #include <Functions/PhysicalFunction.hpp>
-#include <Interface/ForEach.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapRef.hpp>
@@ -111,29 +110,29 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
     const auto rightFields = getOrderedFieldNames(rightTupleLayout->getSchema());
 
     nautilus::For(
-        nautilus::val<uint64_t>{0},
+        0,
         leftNumberOfHashMaps,
         [&](const nautilus::val<uint64_t>& leftHashMapIndex)
         {
             auto leftHashMapBuffer = recordBuffer.getChild(leftHashMapIndex);
             const ChainedHashMapRef leftHashMap{leftHashMapBuffer, leftHashMapConfig};
             nautilus::For(
-                nautilus::val<uint64_t>{0},
+                0,
                 rightNumberOfHashMaps,
                 [&](const nautilus::val<uint64_t>& rightHashMapIndex)
                 {
                     /// Right hash map buffers are stored as child buffers right after all of the left ones
                     auto rightHashMapBuffer = recordBuffer.getChild(leftNumberOfHashMaps + rightHashMapIndex);
                     const ChainedHashMapRef rightHashMap{rightHashMapBuffer, rightHashMapConfig};
-                    ForEach(
+                    nautilus::ForEach(
                         rightHashMap,
                         [&](const nautilus::val<ChainedHashMapEntry*>& rightEntry)
                         {
                             const ChainedHashMapRef::ChainedEntryRef rightEntryRef{
                                 rightEntry, rightHashMapBuffer, rightHashMapConfig.fieldKeys, rightHashMapConfig.fieldValues};
                             const PagedVectorRef rightPagedVector = loadEntryPagedVector(rightEntryRef, rightTupleLayout);
-                            auto rightItStart = rightPagedVector.begin();
-                            auto rightItEnd = rightPagedVector.end();
+                            const auto rightItStart = rightPagedVector.begin();
+                            const auto rightItEnd = rightPagedVector.end();
 
                             const auto leftEntry = findPartner(leftHashMap, rightEntryRef, rightHashMapConfig);
                             nautilus::If(
@@ -144,21 +143,15 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
                                         leftEntry, leftHashMapBuffer, leftHashMapConfig.fieldKeys, leftHashMapConfig.fieldValues};
                                     const PagedVectorRef leftPagedVector = loadEntryPagedVector(leftEntryRef, leftTupleLayout);
 
-                                    auto leftIt = leftPagedVector.begin();
-                                    nautilus::For(
-                                        [] { },
-                                        [&] { return leftIt != leftPagedVector.end(); },
-                                        [&] { ++leftIt; },
-                                        [&]
+                                    nautilus::ForEach(
+                                        leftPagedVector,
+                                        [&](const Record& leftRecord)
                                         {
-                                            auto rightIt = rightItStart;
-                                            nautilus::For(
-                                                [] { },
-                                                [&] { return rightIt != rightItEnd; },
-                                                [&] { ++rightIt; },
-                                                [&]
+                                            nautilus::ForEach(
+                                                rightItStart,
+                                                rightItEnd,
+                                                [&](const auto& rightIt)
                                                 {
-                                                    const auto leftRecord = *leftIt;
                                                     const auto rightRecord = *rightIt;
                                                     auto joinedRecord = createJoinedRecord(
                                                         leftRecord, rightRecord, windowStart, windowEnd, leftFields, rightFields);

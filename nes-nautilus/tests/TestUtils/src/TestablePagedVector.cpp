@@ -29,6 +29,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <nautilus/Engine.hpp>
+#include <nautilus/control_flow.hpp>
 #include <DataStructureTestUtils.hpp>
 #include <options.hpp>
 #include <val_arith.hpp>
@@ -87,11 +88,13 @@ TestablePagedVector::TestablePagedVector(
                 nautilus::val<TupleBuffer*> pagedVector, nautilus::val<std::vector<AnyVec>*> outVector)
             {
                 const PagedVectorRef pvRef{BorrowedNautilusBuffer::from(pagedVector), layout};
-                for (const auto& record : pvRef)
-                {
-                    auto out = anyVecPushBack(outVector, nautilus::val<size_t>{std::ranges::size(layout->getSchema())});
-                    storeRecordToAnyVec(out, record, projections, dataTypes);
-                }
+                nautilus::ForEach(
+                    pvRef,
+                    [&](const Record& record)
+                    {
+                        auto out = anyVecPushBack(outVector, nautilus::val<size_t>{std::ranges::size(layout->getSchema())});
+                        storeRecordToAnyVec(out, record, projections, dataTypes);
+                    });
             })));
 }
 

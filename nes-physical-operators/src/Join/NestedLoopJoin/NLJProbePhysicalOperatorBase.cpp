@@ -90,27 +90,22 @@ void NLJProbePhysicalOperatorBase::performNLJ(
     const auto outerFields = getOrderedFieldNames(outerTupleLayout.getSchema());
     const auto innerFields = getOrderedFieldNames(innerTupleLayout.getSchema());
 
-    auto outerIt = outerPagedVector.begin();
-    nautilus::For(
-        [] { },
-        [&] { return outerIt != outerPagedVector.end(); },
-        [&] { ++outerIt; },
-        [&]
+    nautilus::ForEach(
+        outerPagedVector,
+        [&](const Record& outerRecord)
         {
-            auto innerIt = innerPagedVector.begin();
-            nautilus::For(
-                [] { },
-                [&] { return innerIt != innerPagedVector.end(); },
-                [&] { ++innerIt; },
-                [&]
+            nautilus::ForEach(
+                innerPagedVector,
+                [&](const Record& innerRecord)
                 {
                     const auto joinedKeyFields
-                        = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerKeyFieldNames, innerKeyFieldNames);
+                        = createJoinedRecord(outerRecord, innerRecord, windowStart, windowEnd, outerKeyFieldNames, innerKeyFieldNames);
                     nautilus::If(
                         joinFunction.execute(joinedKeyFields, executionCtx.pipelineMemoryProvider.arena).isTrue(),
                         [&]
                         {
-                            auto joinedRecord = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerFields, innerFields);
+                            auto joinedRecord
+                                = createJoinedRecord(outerRecord, innerRecord, windowStart, windowEnd, outerFields, innerFields);
                             executeChild(executionCtx, joinedRecord);
                         });
                 });

@@ -49,6 +49,7 @@
 #include <Sources/SourceHandle.hpp>
 #include <Sources/SourceReturnType.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/std/sstream.h>
 #include <BackpressureManager.hpp>
 #include <ErrorHandling.hpp>
@@ -382,11 +383,14 @@ inline void printTupleBuffer(const std::string_view message, TupleBuffer& tupleB
     nautilus::stringstream ss;
     ss << messageVal;
     const RecordBuffer recordBuffer{BorrowedNautilusBuffer::from(std::addressof(tupleBuffer))};
-    for (nautilus::val<uint64_t> recordIndex = 0; recordIndex < recordBuffer.getNumRecords(); ++recordIndex)
-    {
-        const auto record = tupleBufferRef.readRecord(tupleBufferRef.getAllFieldNames(), recordBuffer, recordIndex);
-        ss << record << "\n";
-    }
+    nautilus::For(
+        0,
+        recordBuffer.getNumRecords(),
+        [&](nautilus::val<uint64_t>& recordIndex)
+        {
+            const auto record = tupleBufferRef.readRecord(tupleBufferRef.getAllFieldNames(), recordBuffer, recordIndex);
+            ss << record << "\n";
+        });
 
     NES_DEBUG_EXEC(ss.str().c_str());
 }

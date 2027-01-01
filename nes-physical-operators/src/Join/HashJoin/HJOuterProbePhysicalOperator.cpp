@@ -18,7 +18,6 @@
 #include <utility>
 #include <DataTypes/DataTypesUtil.hpp>
 #include <Functions/PhysicalFunction.hpp>
-#include <Interface/ForEach.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapRef.hpp>
@@ -106,14 +105,14 @@ void HJOuterProbePhysicalOperator::performNullFillProbe(
 
     /// Iterate all outer (preserved-side) hash maps
     nautilus::For(
-        nautilus::val<uint64_t>{0},
+        0,
         outerNumberOfHashMaps,
         [&](const nautilus::val<uint64_t>& outerIdx)
         {
             auto outerHashMapBuffer = recordBufferRef.getChild(outerOffset + outerIdx);
             const ChainedHashMapRef outerHashMap{outerHashMapBuffer, outerHashMapConfig};
 
-            ForEach(
+            nautilus::ForEach(
                 outerHashMap,
                 [&](const nautilus::val<ChainedHashMapEntry*>& outerEntry)
                 {
@@ -124,7 +123,7 @@ void HJOuterProbePhysicalOperator::performNullFillProbe(
                     /// Check all inner hash maps for a matching key
                     nautilus::val<bool> matched{false};
                     nautilus::For(
-                        nautilus::val<uint64_t>{0},
+                        0,
                         innerNumberOfHashMaps,
                         [&](const nautilus::val<uint64_t>& innerIdx)
                         {
@@ -138,14 +137,10 @@ void HJOuterProbePhysicalOperator::performNullFillProbe(
                         [&]
                         {
                             /// Emit unmatched outer tuples with NULL-filled inner fields
-                            auto outerIt = outerPagedVector.begin();
-                            nautilus::For(
-                                [] { },
-                                [&] { return outerIt != outerPagedVector.end(); },
-                                [&] { ++outerIt; },
-                                [&]
+                            nautilus::ForEach(
+                                outerPagedVector,
+                                [&](const Record& outerRecord)
                                 {
-                                    const auto outerRecord = *outerIt;
                                     auto nullRecord
                                         = createNullFilledJoinedRecord(outerRecord, windowStart, windowEnd, outerFields, nullSideSchema);
                                     executeChild(executionCtx, nullRecord);

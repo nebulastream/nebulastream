@@ -37,6 +37,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
 #include <nautilus/Engine.hpp>
+#include <nautilus/control_flow.hpp>
 #include <DataStructureTestUtils.hpp>
 #include <ErrorHandling.hpp>
 #include <function.hpp>
@@ -190,13 +191,15 @@ TestableChainedHashMap::TestableChainedHashMap(
                 ChainedHashMapRef chmRef{borrowedBuffer, hashMapConfig};
                 const auto foundEntry = chmRef.findEntry(probeEntry);
                 const nautilus::val<bool> found = (foundEntry != nullptr);
-                if (found)
-                {
-                    const auto chainedEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(foundEntry);
-                    const ChainedHashMapRef::ChainedEntryRef entryRef{chainedEntry, borrowedBuffer, fieldKeys, fieldValues};
-                    const auto valueRecord = entryRef.getValue();
-                    storeRecordToAnyVec(out, valueRecord, fieldValueNames, fieldValueTypes);
-                }
+                nautilus::If(
+                    found,
+                    [&]
+                    {
+                        const auto chainedEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(foundEntry);
+                        const ChainedHashMapRef::ChainedEntryRef entryRef{chainedEntry, borrowedBuffer, fieldKeys, fieldValues};
+                        const auto valueRecord = entryRef.getValue();
+                        storeRecordToAnyVec(out, valueRecord, fieldValueNames, fieldValueTypes);
+                    });
                 return found;
             })));
 
@@ -213,26 +216,25 @@ TestableChainedHashMap::TestableChainedHashMap(
                 /// begin() calls getPage(0) via invoke which fails on an empty CHM, so guard first.
                 const auto numTuples = nautilus::invoke(
                     +[](TupleBuffer* buf) { return ChainedHashMap::load(*buf).getTotalNumberOfRecords(); }, chainedHashMapBuffer);
-                if (numTuples == nautilus::val<uint64_t>{0})
-                {
-                    return;
-                }
+                nautilus::If(numTuples == 0, [] { nautilus::Return(); });
 
                 const BorrowedNautilusBuffer borrowedBuffer = BorrowedNautilusBuffer::from(chainedHashMapBuffer);
                 const ChainedHashMapRef chmRef{borrowedBuffer, hashMapConfig};
 
-                for (const auto entry : chmRef)
-                {
-                    const ChainedHashMapRef::ChainedEntryRef entryRef{entry, borrowedBuffer, fieldKeys, fieldValues};
+                nautilus::ForEach(
+                    chmRef,
+                    [&](const nautilus::val<ChainedHashMapEntry*>& entry)
+                    {
+                        const ChainedHashMapRef::ChainedEntryRef entryRef{entry, borrowedBuffer, fieldKeys, fieldValues};
 
-                    auto out = anyVecPushBack(outVector, nautilus::val<size_t>{fieldKeys.size() + fieldValues.size()});
+                        auto out = anyVecPushBack(outVector, nautilus::val<size_t>{fieldKeys.size() + fieldValues.size()});
 
-                    const auto keyRecord = entryRef.getKey();
-                    const auto valueRecord = entryRef.getValue();
+                        const auto keyRecord = entryRef.getKey();
+                        const auto valueRecord = entryRef.getValue();
 
-                    storeRecordToAnyVec(out, keyRecord, fieldKeyNames, fieldKeyTypes);
-                    storeRecordToAnyVec(out, valueRecord, fieldValueNames, fieldValueTypes, fieldKeys.size());
-                }
+                        storeRecordToAnyVec(out, keyRecord, fieldKeyNames, fieldKeyTypes);
+                        storeRecordToAnyVec(out, valueRecord, fieldValueNames, fieldValueTypes, fieldKeys.size());
+                    });
             })));
 }
 

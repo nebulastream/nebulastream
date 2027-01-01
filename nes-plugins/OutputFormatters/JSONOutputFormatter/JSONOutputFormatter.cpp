@@ -145,46 +145,32 @@ nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
     currentRemainingSize -= amountWritten;
 
     /// Handle NULL values and write value
-    if (value.isNullable())
-    {
-        nautilus::If(
-            value.isNull(),
-            [&]
-            {
-                const nautilus::val<uint64_t> amountWritten = nautilus::invoke(
-                    writeValueToBuffer,
-                    nautilus::val<const char*>{"null"},
-                    nautilus::val<size_t>{4},
-                    currentRemainingSize,
-                    recordBuffer.getReference(),
-                    bufferProvider,
-                    fieldPointer + written);
-                written += amountWritten;
-                currentRemainingSize -= amountWritten;
-            },
-            [&]
-            {
-                writeValue(
-                    value,
-                    fieldPointer + written,
-                    recordBuffer,
-                    bufferProvider,
-                    written,
-                    currentRemainingSize,
-                    getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
-            });
-    }
-    else
-    {
-        writeValue(
-            value,
-            fieldPointer + written,
-            recordBuffer,
-            bufferProvider,
-            written,
-            currentRemainingSize,
-            getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
-    }
+    nautilus::If(
+        value.isNullable() and value.isNull(),
+        [&]
+        {
+            const nautilus::val<uint64_t> amountWritten = nautilus::invoke(
+                writeValueToBuffer,
+                nautilus::val<const char*>{"null"},
+                nautilus::val<size_t>{4},
+                currentRemainingSize,
+                recordBuffer.getReference(),
+                bufferProvider,
+                fieldPointer + written);
+            written += amountWritten;
+            currentRemainingSize -= amountWritten;
+        },
+        [&]
+        {
+            writeValue(
+                value,
+                fieldPointer + written,
+                recordBuffer,
+                bufferProvider,
+                written,
+                currentRemainingSize,
+                getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
+        });
 
     /// Either write a , or a }\n depending on if this is the last value of the record
     /// The field index is known while tracing, so this must not become a branch in the compiled code.

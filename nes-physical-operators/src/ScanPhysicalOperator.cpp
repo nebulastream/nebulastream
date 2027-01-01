@@ -85,7 +85,7 @@ void ScanPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& re
     /// iterate over records in buffer
     auto numberOfRecords = recordBuffer.getNumRecords();
     nautilus::For(
-        nautilus::val<uint64_t>{0},
+        0,
         numberOfRecords,
         [&](nautilus::val<uint64_t>& recordIndex)
         {

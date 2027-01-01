@@ -30,7 +30,6 @@
 #include <Interface/Record.hpp>
 #include <nautilus/function.hpp>
 
-#include <Interface/ForEach.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <fmt/format.h>
@@ -66,45 +65,31 @@ void MedianAggregationPhysicalFunction::lift(
     const Record& record)
 {
     const auto value = inputFunction.execute(record, pipelineMemoryProvider.arena);
-    if (inputType.nullable)
-    {
-        /// SQL-standard: NULL inputs are not part of the median set, so skip writing them. Flip the null flag to
-        /// false the first time we see a non-null value.
-        nautilus::If(
-            not value.isNull(),
-            [&]
+    /// SQL-standard: NULL inputs are not part of the median set, so skip writing them.
+    nautilus::If(
+        not(inputType.nullable and value.isNull()),
+        [&]
+        {
+            if (inputType.nullable)
             {
+                /// Flip the null flag to false the first time we see a non-null value.
                 storeNull(aggregationState, false);
+            }
 
-                /// Skipping the first byte (null); the paged vector lives right after it.
-                const auto memArea = static_cast<nautilus::val<int8_t*>>(aggregationState + nautilus::val<uint64_t>{1});
-                OwnedNautilusBuffer pagedVecBuffer;
-                nautilus::invoke<nautilus::no_throw>(
-                    +[](TupleBuffer* parent, TupleBuffer* out, const uint32_t* indexPtr)
-                    { *out = parent->loadChildBuffer(ChildBufferIndex{*indexPtr}); },
-                    parentBuffer.asArg(),
-                    pagedVecBuffer.asArg(),
-                    static_cast<nautilus::val<uint32_t*>>(memArea));
+            /// Load the paged vector buffer from the parent via the stored child index, which lies behind the null flag if there is one.
+            const auto memArea = static_cast<nautilus::val<int8_t*>>(
+                aggregationState + nautilus::val<uint64_t>{static_cast<uint64_t>(inputType.nullable)});
+            OwnedNautilusBuffer pagedVecBuffer;
+            nautilus::invoke<nautilus::no_throw>(
+                +[](TupleBuffer* parent, TupleBuffer* out, const uint32_t* indexPtr)
+                { *out = parent->loadChildBuffer(ChildBufferIndex{*indexPtr}); },
+                parentBuffer.asArg(),
+                pagedVecBuffer.asArg(),
+                static_cast<nautilus::val<uint32_t*>>(memArea));
 
-                PagedVectorRef pagedVectorRef(BorrowedNautilusBuffer::from(pagedVecBuffer.asArg()), tupleLayout);
-                pagedVectorRef.pushBack(record, pipelineMemoryProvider.bufferProvider);
-            });
-    }
-    else
-    {
-        /// Load the paged vector buffer from the parent via the stored child index
-        const auto memArea = static_cast<nautilus::val<int8_t*>>(aggregationState);
-        OwnedNautilusBuffer pagedVecBuffer;
-        nautilus::invoke<nautilus::no_throw>(
-            +[](TupleBuffer* parent, TupleBuffer* out, const uint32_t* indexPtr)
-            { *out = parent->loadChildBuffer(ChildBufferIndex{*indexPtr}); },
-            parentBuffer.asArg(),
-            pagedVecBuffer.asArg(),
-            static_cast<nautilus::val<uint32_t*>>(memArea));
-
-        PagedVectorRef pagedVectorRef(BorrowedNautilusBuffer::from(pagedVecBuffer.asArg()), tupleLayout);
-        pagedVectorRef.pushBack(record, pipelineMemoryProvider.bufferProvider);
-    }
+            PagedVectorRef pagedVectorRef(BorrowedNautilusBuffer::from(pagedVecBuffer.asArg()), tupleLayout);
+            pagedVectorRef.pushBack(record, pipelineMemoryProvider.bufferProvider);
+        });
 }
 
 void MedianAggregationPhysicalFunction::combine(
@@ -206,24 +191,19 @@ Record MedianAggregationPhysicalFunction::lower(
             /// Iterator-based scan: the page lookup is amortized per page-crossing instead of paid per access,
             /// which matters here because the outer/inner pair is O(N^2) over the paged vector.
             const PagedVectorRef pagedVectorRef(BorrowedNautilusBuffer::from(pagedVecBuffer.asArg()), tupleLayout);
-            const auto pagedVectorEnd = pagedVectorRef.end();
             nautilus::val<uint64_t> candidatePos = 0;
-            auto candidateIt = pagedVectorRef.begin();
-            nautilus::For(
-                [] { },
-                [&] { return candidateIt != pagedVectorEnd; },
-                [&] { ++candidateIt; },
-                [&]
+            nautilus::ForEach(
+                pagedVectorRef,
+                [&](const Record& candidateRecord)
                 {
                     nautilus::val<int64_t> countLessThan = 0;
                     nautilus::val<int64_t> countEqual = 0;
-                    const auto candidateRecord = *candidateIt;
                     const auto candidateValue = inputFunction.execute(candidateRecord, pipelineMemoryProvider.arena);
 
                     /// Counting how many items are smaller or equal for the current candidate
-                    ForEach(
+                    nautilus::ForEach(
                         pagedVectorRef,
-                        [&](const auto& itemRecord)
+                        [&](const Record& itemRecord)
                         {
                             const auto itemValue = inputFunction.execute(itemRecord, pipelineMemoryProvider.arena);
                             nautilus::If((itemValue < candidateValue).isTrue(), [&] { countLessThan = countLessThan + 1; });

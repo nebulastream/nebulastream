@@ -110,8 +110,8 @@ return result;
 |----------------------------------------|-------------------------------------------------------------|
 | `if (c) {...} else {...}`              | `nautilus::If(c, [&] {...}, [&] {...})`                     |
 | `while (c) {...}`                      | `nautilus::While([&] { return c; }, [&] {...})`             |
-| `for (val<uint64_t> i = 0; i < n; ++i)` | `nautilus::For(val<uint64_t>{0}, n, [&](const auto& i) {...})` |
-| `for (const auto entry : hashMap)`     | `ForEach(hashMap, [&](const auto& entry) {...})` from `Interface/ForEach.hpp` |
+| `for (val<uint64_t> i = 0; i < n; ++i)` | `nautilus::For(0, n, [&](const auto& i) {...})`            |
+| `for (const auto entry : hashMap)`     | `nautilus::ForEach(hashMap, [&](const auto& entry) {...})`  |
 | `break`, `continue`                    | `nautilus::Break()`, `nautilus::Continue()`                 |
 
 Traced operators and functions use the explicit constructs for branches on nautilus values.
@@ -120,6 +120,16 @@ Branches on plain C++ values, such as `isNullable()` or a `nautilus::static_iter
 `If` takes a `nautilus::val<bool>`.
 `VarVal::isTrue()` returns it: true, if the value is neither null nor zero.
 The conversion of a `VarVal` to `bool`, as in `if (varVal)`, traces a native branch.
+
+A condition can combine a plain `bool` with a nautilus value.
+If the plain part already decides the condition, nautilus compiles only the arm that runs, without a branch:
+
+```cpp
+/// No branch in the compiled code, if the value is not nullable.
+nautilus::If(value.isNullable() and value.isNull(), [&] { writeNull(); }, [&] { writeValue(); });
+```
+
+Nautilus still traces both arms, so an arm that is only valid for one value of the `bool` needs a native `if` on it.
 
 [Control Flow in Nautilus](https://github.com/nebulastream/nautilus/blob/afd05d018f780bf072c66fed017f17a6b42c298d/docs/control-flow.md) describes all constructs.
 
@@ -145,8 +155,9 @@ In the interpreter only one arm runs.
 The nullability of a `VarVal` is such state: all arms must assign equally nullable values to `result`.
 If an arm does not assign it, the initial value must be as nullable as well.
 
-**Avoid native branches on nautilus values in a lambda.**
-They still work, but nautilus runs the lambda again for each outcome.
+**Do not mix native branches on nautilus values with the constructs.**
+A function that contains both fails with `NAUT-T010`, no matter whether the native branch is in a lambda or next to a construct.
+This includes the operators that run in the same pipeline, because nautilus traces them as one function.
 
 ### Leaving the Pipeline Early
 

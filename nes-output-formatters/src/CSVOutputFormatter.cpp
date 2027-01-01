@@ -151,48 +151,33 @@ nautilus::val<uint64_t> CSVOutputFormatter::writeFormattedValue(
     nautilus::val<uint64_t> currentRemainingSize = remainingSize;
 
     /// Handle NULL values and write value
-    if (value.isNullable())
-    {
-        nautilus::If(
-            value.isNull(),
-            [&]
-            {
-                const nautilus::val<uint64_t> amountWritten = nautilus::invoke(
-                    writeValueToBuffer,
-                    nautilus::val<const char*>{"NULL"},
-                    nautilus::val<size_t>{4},
-                    currentRemainingSize,
-                    recordBuffer.getReference(),
-                    bufferProvider,
-                    fieldPointer + written);
-                written += amountWritten;
-                currentRemainingSize -= amountWritten;
-            },
-            [&]
-            {
-                writeValue(
-                    value,
-                    fieldPointer,
-                    recordBuffer,
-                    bufferProvider,
-                    written,
-                    currentRemainingSize,
-                    getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
-                    quoteStrings);
-            });
-    }
-    else
-    {
-        writeValue(
-            value,
-            fieldPointer,
-            recordBuffer,
-            bufferProvider,
-            written,
-            currentRemainingSize,
-            getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
-            quoteStrings);
-    }
+    nautilus::If(
+        value.isNullable() and value.isNull(),
+        [&]
+        {
+            const nautilus::val<uint64_t> amountWritten = nautilus::invoke(
+                writeValueToBuffer,
+                nautilus::val<const char*>{"NULL"},
+                nautilus::val<size_t>{4},
+                currentRemainingSize,
+                recordBuffer.getReference(),
+                bufferProvider,
+                fieldPointer + written);
+            written += amountWritten;
+            currentRemainingSize -= amountWritten;
+        },
+        [&]
+        {
+            writeValue(
+                value,
+                fieldPointer,
+                recordBuffer,
+                bufferProvider,
+                written,
+                currentRemainingSize,
+                getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
+                quoteStrings);
+        });
 
     /// Write either the field delimiter or the tuple delimiter, depending on the field index
     /// The field index is known while tracing, so this must not become a branch in the compiled code.

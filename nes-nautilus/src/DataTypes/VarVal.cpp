@@ -286,14 +286,7 @@ nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const V
             },
             varVal.value);
     };
-    if (varVal.nullable)
-    {
-        nautilus::If(varVal.null, [&] { os << "NULL"; }, printValue);
-    }
-    else
-    {
-        printValue();
-    }
+    nautilus::If(varVal.nullable and varVal.null, [&] { os << "NULL"; }, printValue);
     return os;
 }
 
