@@ -61,15 +61,15 @@ VarVal AbsolutePhysicalFunction::execute(const Record& record, ArenaRef& arena) 
     }
 
     /// Cast to the widened output type first, so that negating the minimum value does not overflow.
-    /// Non-const so the `return widenedValue` path can move rather than copy (performance-no-automatic-move).
-    auto widenedValue = value.castToType(outputType.type);
+    /// The branch writes to the result instead of returning, because Nautilus traces all code after a return in a traced branch once per path.
+    auto result = value.castToType(outputType.type);
     const auto zero = VarVal{0}.castToType(outputType.type);
     const auto negativeOne = VarVal{-1}.castToType(outputType.type);
-    if (widenedValue < zero)
+    if (result < zero)
     {
-        return (widenedValue * negativeOne).castToType(outputType.type);
+        result = (result * negativeOne).castToType(outputType.type);
     }
-    return widenedValue;
+    return result;
 }
 
 PhysicalFunctionRegistryReturnType AbsolutePhysicalFunction::createAbs(PhysicalFunctionRegistryArguments physicalFunctionRegistryArguments)

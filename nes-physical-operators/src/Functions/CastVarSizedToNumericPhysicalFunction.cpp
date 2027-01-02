@@ -22,6 +22,7 @@
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Functions/EvaluateUnlessNull.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <Util/Strings.hpp>
@@ -83,40 +84,42 @@ VarVal CastVarSizedToNumericPhysicalFunction::execute(const Record& record, Aren
 {
     const auto value = child.execute(record, arena);
 
-    if (value.isNullable() && value.isNull())
-    {
-        return VarVal{0, true, true}.castToType(outputType.type);
-    }
+    return evaluateUnlessNull(
+        value.isNullable(),
+        value.isNull(),
+        VarVal{0, true, true}.castToType(outputType.type),
+        [&]
+        {
+            const auto var = value.getRawValueAs<VariableSizedData>();
+            const auto size = var.getSize();
+            const auto ptr = static_cast<nautilus::val<const char*>>(var.getContent());
 
-    const auto var = value.getRawValueAs<VariableSizedData>();
-    const auto size = var.getSize();
-    const auto ptr = static_cast<nautilus::val<const char*>>(var.getContent());
-
-    switch (outputType.type)
-    {
-        case DataType::Type::INT8:
-            return invokeConvertAndWrap<int8_t>(size, ptr, outputType.nullable);
-        case DataType::Type::INT16:
-            return invokeConvertAndWrap<int16_t>(size, ptr, outputType.nullable);
-        case DataType::Type::INT32:
-            return invokeConvertAndWrap<int32_t>(size, ptr, outputType.nullable);
-        case DataType::Type::INT64:
-            return invokeConvertAndWrap<int64_t>(size, ptr, outputType.nullable);
-        case DataType::Type::UINT8:
-            return invokeConvertAndWrap<uint8_t>(size, ptr, outputType.nullable);
-        case DataType::Type::UINT16:
-            return invokeConvertAndWrap<uint16_t>(size, ptr, outputType.nullable);
-        case DataType::Type::UINT32:
-            return invokeConvertAndWrap<uint32_t>(size, ptr, outputType.nullable);
-        case DataType::Type::UINT64:
-            return invokeConvertAndWrap<uint64_t>(size, ptr, outputType.nullable);
-        case DataType::Type::FLOAT32:
-            return invokeConvertAndWrap<float>(size, ptr, outputType.nullable);
-        case DataType::Type::FLOAT64:
-            return invokeConvertAndWrap<double>(size, ptr, outputType.nullable);
-        default:
-            throw FormattingError("VarSizedToNumeric: unsupported target type {}", outputType);
-    }
+            switch (outputType.type)
+            {
+                case DataType::Type::INT8:
+                    return invokeConvertAndWrap<int8_t>(size, ptr, outputType.nullable);
+                case DataType::Type::INT16:
+                    return invokeConvertAndWrap<int16_t>(size, ptr, outputType.nullable);
+                case DataType::Type::INT32:
+                    return invokeConvertAndWrap<int32_t>(size, ptr, outputType.nullable);
+                case DataType::Type::INT64:
+                    return invokeConvertAndWrap<int64_t>(size, ptr, outputType.nullable);
+                case DataType::Type::UINT8:
+                    return invokeConvertAndWrap<uint8_t>(size, ptr, outputType.nullable);
+                case DataType::Type::UINT16:
+                    return invokeConvertAndWrap<uint16_t>(size, ptr, outputType.nullable);
+                case DataType::Type::UINT32:
+                    return invokeConvertAndWrap<uint32_t>(size, ptr, outputType.nullable);
+                case DataType::Type::UINT64:
+                    return invokeConvertAndWrap<uint64_t>(size, ptr, outputType.nullable);
+                case DataType::Type::FLOAT32:
+                    return invokeConvertAndWrap<float>(size, ptr, outputType.nullable);
+                case DataType::Type::FLOAT64:
+                    return invokeConvertAndWrap<double>(size, ptr, outputType.nullable);
+                default:
+                    throw FormattingError("VarSizedToNumeric: unsupported target type {}", outputType);
+            }
+        });
 }
 
 CastVarSizedToNumericPhysicalFunction::CastVarSizedToNumericPhysicalFunction(PhysicalFunction child, DataType outputType)
