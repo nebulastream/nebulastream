@@ -23,15 +23,19 @@
 
 
 #include <DataTypes/UnboundField.hpp>
+#include <Functions/FieldAccessPhysicalFunction.hpp>
 #include <Functions/FunctionProvider.hpp>
+#include <Functions/PhysicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
+#include <Interface/Record.hpp>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Schema/Binder.hpp>
+#include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/SourceDescriptor.hpp>
@@ -43,8 +47,8 @@
 #include <ErrorHandling.hpp>
 #include <InputFormatterProvider.hpp>
 #include <LoweringRuleRegistry.hpp>
-#include <MapPhysicalOperator.hpp>
 #include <PhysicalOperator.hpp>
+#include <ProjectionPhysicalOperator.hpp>
 #include <ScanPhysicalOperator.hpp>
 
 namespace
@@ -100,16 +104,14 @@ LoweringRuleResultSubgraph LowerToPhysicalProjection::apply(LogicalOperator proj
 
     auto bufferSize = conf.operatorBufferSize;
 
-    std::shared_ptr<PhysicalOperatorWrapper> child;
-    std::shared_ptr<PhysicalOperatorWrapper> leaf;
+    std::shared_ptr<PhysicalOperatorWrapper> scan;
     /// Create a scan if this projection was placed directly after the source.
     /// Any other projection does not receive a scan here, otherwise we might create an unnecessary pipeline.
     /// Scans needed for UNION are inserted in the Pipelining-Phase already.
     if (projection->getChild().tryGetAs<SourceDescriptorLogicalOperator>())
     {
-        auto scan = createScanOperator(projection, bufferSize, inputSchema, memoryLayoutType);
-        auto scanWrapper = std::make_shared<PhysicalOperatorWrapper>(
-            scan,
+        scan = std::make_shared<PhysicalOperatorWrapper>(
+            createScanOperator(projection, bufferSize, inputSchema, memoryLayoutType),
             inputSchema,
             outputSchema,
             memoryLayoutType,
@@ -117,36 +119,44 @@ LoweringRuleResultSubgraph LowerToPhysicalProjection::apply(LogicalOperator proj
             std::nullopt,
             std::nullopt,
             PhysicalOperatorWrapper::PipelineLocation::SCAN);
-
-        child = scanWrapper;
-        leaf = scanWrapper;
     }
 
-    auto fieldMappingTrait = traitSet.get<FieldMappingTrait>();
-    for (const auto& [fieldName, function] : projection->getProjections())
+    const auto inputMapping = childTraitSet.get<FieldMappingTrait>();
+    const auto outputMapping = traitSet.get<FieldMappingTrait>();
+    const auto physicalName = [](const auto& mapping, const Field& field)
     {
-        auto targetName = fieldMappingTrait->getMapping(unbind(fieldName));
-        PRECONDITION(targetName.has_value(), "Projection name was not in field mapping");
-        auto physicalFunction
-            = QueryCompilation::FunctionProvider::lowerFunction(function, *projection->getChild()->getTraitSet().get<FieldMappingTrait>());
-        auto physicalOperator = MapPhysicalOperator(std::move(targetName).value(), physicalFunction);
+        const auto name = mapping->getMapping(unbind(field));
+        PRECONDITION(name.has_value(), "The field {} is not in the field mapping", field);
+        return name.value();
+    };
 
-        child = std::make_shared<PhysicalOperatorWrapper>(
-            physicalOperator,
-            inputSchema,
-            outputSchema,
-            memoryLayoutType,
-            memoryLayoutType,
-            std::nullopt,
-            std::nullopt,
-            PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE,
-            child == nullptr ? std::vector<std::shared_ptr<PhysicalOperatorWrapper>>{} : std::vector{child});
-
-        if (leaf == nullptr)
+    std::vector<std::pair<Record::RecordFieldIdentifier, PhysicalFunction>> projections;
+    if (projection->hasAsterisk())
+    {
+        for (const auto& inputField : projection->getChild()->getOutputSchema())
         {
-            leaf = child;
+            const auto outputField = projection->getOutputSchema().getFieldByName(inputField.getLastName());
+            INVARIANT(outputField.has_value(), "The output of a projection with an asterisk has no field {}", inputField);
+            projections.emplace_back(
+                physicalName(outputMapping, outputField.value()), FieldAccessPhysicalFunction{physicalName(inputMapping, inputField)});
         }
     }
-    return {.root = child, .leaves = {leaf}};
+    for (const auto& [outputField, function] : projection->getProjections())
+    {
+        projections.emplace_back(
+            physicalName(outputMapping, outputField), QueryCompilation::FunctionProvider::lowerFunction(function, *inputMapping));
+    }
+
+    const auto root = std::make_shared<PhysicalOperatorWrapper>(
+        ProjectionPhysicalOperator(std::move(projections)),
+        inputSchema,
+        outputSchema,
+        memoryLayoutType,
+        memoryLayoutType,
+        std::nullopt,
+        std::nullopt,
+        PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE,
+        scan == nullptr ? std::vector<std::shared_ptr<PhysicalOperatorWrapper>>{} : std::vector{scan});
+    return {.root = root, .leaves = {scan == nullptr ? root : scan}};
 }
 }

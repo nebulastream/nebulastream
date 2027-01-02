@@ -28,9 +28,7 @@ namespace NES
 /// SELECT attr1 + 1 as attr1, attr1 + attr2 as attr2 FROM r
 /// @endcode
 ///
-/// Used by @link DecideFieldMappings @endlink to identify operators that might internally have a read-write conflict between fields.
-/// IMPORTANT: Every class that implements this interface must guarantee that all input fields to the output fields
-/// that might be affected by this rule are resolvable unambiguously
+/// IMPORTANT: Every class that implements this interface must guarantee that all input fields of the output fields are resolvable unambiguously
 class Reprojecter : public Castable<Reprojecter>
 {
 public:

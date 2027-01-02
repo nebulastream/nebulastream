@@ -176,7 +176,7 @@ TEST_F(DecideFieldMappingsTest, TestCollisions)
     const auto sourceDescriptorLogicalOperator = SourceDescriptorLogicalOperator::create(sourceDescriptor);
 
     /// Equivalent to SELECT attribute_a + 5 as attribute_a, attribute_a + attribute_b as attribute_b, attribute_c as attribute_c
-    /// We'd expect attribute_a to receive a redirection mapping while attribute_b/c do not since they are only accessed in one projection
+    /// attribute_a keeps its name although attribute_b reads the input field with the same name
     const std::vector<std::pair<Identifier, LogicalFunction>> projections{
         {Identifier::parse("attribute_a"),
          AddLogicalFunction{
@@ -228,11 +228,8 @@ TEST_F(DecideFieldMappingsTest, TestCollisions)
         const auto fieldC = outputSchema.getFieldByName(Identifier::parse("attribute_c")).value();
         const auto traitSet = logicalOperator->getTraitSet();
         const auto fieldMappingTrait = traitSet.tryGet<FieldMappingTrait>().value();
-        const auto mapping = fieldMappingTrait->getMapping(fieldA.unbound()).value();
-        const auto expected = QualifiedIdentifier::create(Identifier::parse("attribute_a"), Identifier::parse("new"));
-        EXPECT_EQ(expected, mapping);
 
-        for (const auto& field : {fieldB, fieldC})
+        for (const auto& field : {fieldA, fieldB, fieldC})
         {
             EXPECT_EQ(QualifiedIdentifier{field.getLastName()}, fieldMappingTrait->getMapping(field.unbound()).value());
         }
@@ -247,7 +244,7 @@ TEST_F(DecideFieldMappingsTest, TestProjectionToNewField)
 
     /// Equivalent to SELECT attribute_a, attribute_b, attribute_c, attribute_a - attribute_b AS new_field
     /// This mirrors the failing query: SELECT id, value, timestamp, id - value AS new FROM stream INTO streamSinkWithNew
-    /// None of the fields should receive a redirection mapping since there are no read-write conflicts:
+    /// All fields keep their names:
     /// - attribute_a, attribute_b, attribute_c are simple pass-throughs
     /// - new_field is a new computed field that doesn't overwrite any existing field
     const std::vector<std::pair<Identifier, LogicalFunction>> projections{
@@ -303,7 +300,6 @@ TEST_F(DecideFieldMappingsTest, TestProjectionToNewField)
         const auto traitSet = logicalOperator->getTraitSet();
         const auto fieldMappingTrait = traitSet.tryGet<FieldMappingTrait>().value();
 
-        /// All fields should have simple mappings (no redirects) since there are no read-write conflicts
         for (const auto& field : {fieldA, fieldB, fieldC, newField})
         {
             const auto mapping = fieldMappingTrait->getMapping(field.unbound());

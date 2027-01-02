@@ -1,0 +1,44 @@
+# name: operator/projection/ProjectionRenamedFields.test
+# description: Projections whose output fields take over the name of an input field that other output fields read
+# groups: [Projection]
+
+CREATE LOGICAL SOURCE stream(a INT32 NOT NULL, b INT32 NOT NULL, new INT32 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+1,5,20,100000
+2,7,30,100500
+
+# The fields are swapped
+SELECT b AS a, a AS b FROM stream INTO File();
+----
+5,1
+7,2
+
+# Two nested projections swap the fields
+SELECT b AS a, a AS b FROM (SELECT b AS a, a AS b FROM stream) INTO File();
+----
+1,5
+2,7
+
+# Two nested projections compute the same field again
+SELECT a + INT32(1) AS a, a * INT32(10) AS o2, o1 FROM (SELECT a + INT32(1) AS a, a * INT32(10) AS o1 FROM stream) INTO File();
+----
+3,20,10
+4,30,20
+
+# A filter between the projections reads the fields of the inner one
+SELECT a - b AS d, a FROM (SELECT b AS a, a AS b FROM stream) WHERE a > INT32(5) INTO File();
+----
+5,7
+
+# A group key has the name "new"
+SELECT new, MAX(o) AS m FROM (SELECT a + INT32(1) AS a, a AS o, new, ts FROM stream) WHERE a > INT32(0) GROUP BY new WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+20,1
+30,2
+
+# The asterisk passes all fields and the computed field on
+SELECT *, a + b AS c FROM (SELECT b AS a, a AS b FROM stream) INTO File();
+----
+5,1,6
+7,2,9

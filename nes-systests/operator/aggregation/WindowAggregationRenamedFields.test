@@ -1,0 +1,43 @@
+# name: operator/aggregation/WindowAggregationRenamedFields.test
+# description: Window aggregations whose input or result fields take over the name of another field
+# groups: [Aggregation, WindowOperators, Projection]
+
+CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL, a INT32 NOT NULL, b INT32 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+1,5,3,100000
+2,4,7,100500
+1,2,8,101000
+
+# The aggregated field is swapped
+SELECT id, MIN(a) AS m FROM (SELECT id, b AS a, a AS b, ts FROM stream) WHERE a < b GROUP BY id WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+1,3
+
+# The grouping key is swapped
+SELECT start, a, SUM(b) AS total FROM (SELECT b AS a, a AS b, ts FROM stream) GROUP BY a WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+100000,3,5
+100000,7,4
+101000,8,2
+
+# The timestamp takes over the name of the original timestamp
+SELECT start, id, MAX(old) AS o FROM (SELECT id, ts + UINT64(5000) AS ts, ts AS old FROM stream) GROUP BY id WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+105000,1,100000
+105000,2,100500
+106000,1,101000
+
+# The result of one aggregation takes over the name of the input of another aggregation
+SELECT id, b, low FROM (SELECT id, SUM(a) AS b, MIN(b) AS low FROM stream GROUP BY id WINDOW TUMBLING(ts, SIZE 1 SEC)) INTO File();
+----
+1,5,3
+2,4,7
+1,2,8
+
+# MEDIAN stores the input records
+SELECT id, MEDIAN(a) AS m, MAX(b) AS n FROM (SELECT id, b AS a, a AS b, ts FROM stream) GROUP BY id WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+1,3,5
+2,7,4
+1,8,2
