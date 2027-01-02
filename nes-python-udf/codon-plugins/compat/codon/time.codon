@@ -1,0 +1,396 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Codon's stdlib time.codon (fork ls-1801/codon 25086057), shadowed by the compat plugin. NES: adds strftime and
+# strptime, which Codon's stdlib lacks. libc does the formatting and parsing in the C locale (src/CompatNative.cpp),
+# which is CPython's default LC_TIME.
+#
+# strptime follows glibc's strptime, not CPython's _strptime.py. The known differences: %b and %B both accept the full
+# and the abbreviated month name, numbers may have leading spaces, and whitespace in the format matches zero or more
+# whitespace characters (CPython: one or more). %f, %z, %Z and %:z raise NotImplementedError.
+#
+# Changes to the original are marked with 'NES:'.
+
+# Copyright (C) 2022-2026 Exaloop Inc. <https://exaloop.io>
+
+def time() -> float:
+    return _C.seq_time() / 1e9
+
+def time_ns() -> int:
+    return _C.seq_time()
+
+def monotonic() -> float:
+    return _C.seq_time_monotonic() / 1e9
+
+def monotonic_ns() -> int:
+    return _C.seq_time_monotonic()
+
+def perf_counter() -> float:
+    return _C.seq_time_highres() / 1e9
+
+def perf_counter_ns() -> int:
+    return _C.seq_time_highres()
+
+def sleep(secs: float):
+    if secs < 0:
+        raise ValueError("sleep length must be non-negative")
+    _C.seq_sleep(secs)
+
+class TimeInterval:
+    """
+    Utility class for timing Codon code
+    """
+
+    start: int
+    msg: str
+
+    def __init__(self):
+        self.start = _C.seq_time()
+        self.msg = ""
+
+    def __enter__(self):
+        self.start = _C.seq_time()
+
+    def __exit__(self):
+        from sys import stderr
+        print(self.report(self.msg), file=stderr)
+
+    def report(self, msg="", memory=False) -> str:
+        msg = f"{'Block' if not self.msg else self.msg} took {self.elapsed():.3f} s"
+        # if memory:
+        # msg = f'{msg} ({_C.memory()} MB)'
+        return msg
+
+    def elapsed(self) -> float:
+        return float(_C.seq_time() - self.start) / 1e9
+
+    def tick(self, msg, memory=False):
+        ret = self.report(msg)
+        self.start = _C.seq_time()
+
+def timing(msg: str = "") -> TimeInterval:
+    """
+    Example usage:
+
+    ``` python
+    from time import timing
+    with timing('foo function'):
+        foo()  # prints runtime of foo
+    ```
+    """
+    return TimeInterval(0, msg)
+
+@tuple
+class struct_time:
+    _year: i16
+    _yday: i16
+    _sec: i8
+    _min: i8
+    _hour: i8
+    _mday: i8
+    _mon: i8
+    _wday: i8
+    _isdst: i8
+
+    # (sunday=0) --> (monday=0)
+    def _wday_adjust_monday_start(wday: int) -> int:
+        x = wday - 1
+        if x < 0:
+            x = 6
+        return x
+
+    # (monday=0) --> (sunday=0)
+    def _wday_adjust_sunday_start(wday: int) -> int:
+        x = wday + 1
+        if x > 6:
+            x = 0
+        return x
+
+    def __new__(
+        year: int = 0,
+        mon: int = 0,
+        mday: int = 0,
+        hour: int = 0,
+        min: int = 0,
+        sec: int = 0,
+        wday: int = 0,
+        yday: int = 0,
+        isdst: int = 0,
+    ) -> struct_time:
+        return struct_time(
+            i16(year - 1900),
+            i16(yday - 1),
+            i8(sec),
+            i8(min),
+            i8(hour),
+            i8(mday),
+            i8(mon - 1),
+            i8(struct_time._wday_adjust_sunday_start(wday)),
+            i8(isdst),
+        )
+
+    @property
+    def tm_year(self) -> int:
+        return int(self._year) + 1900
+
+    @property
+    def tm_yday(self) -> int:
+        return int(self._yday) + 1
+
+    @property
+    def tm_sec(self) -> int:
+        return int(self._sec)
+
+    @property
+    def tm_min(self) -> int:
+        return int(self._min)
+
+    @property
+    def tm_hour(self) -> int:
+        return int(self._hour)
+
+    @property
+    def tm_mday(self) -> int:
+        return int(self._mday)
+
+    @property
+    def tm_mon(self) -> int:
+        return int(self._mon) + 1
+
+    @property
+    def tm_wday(self) -> int:
+        return struct_time._wday_adjust_monday_start(int(self._wday))
+
+    @property
+    def tm_isdst(self) -> int:
+        return int(self._isdst)
+
+
+def localtime(secs: int = -1) -> struct_time:
+    tm = struct_time()
+    worked = _C.seq_localtime(secs, __ptr__(tm).as_byte())
+    if not worked:
+        raise OSError("localtime failed")
+    return tm
+
+
+# NES: computed here, because NES does not link the Codon runtime's seq_gmtime. The date follows Howard Hinnant's
+# civil_from_days (https://howardhinnant.github.io/date_algorithms.html#civil_from_days).
+def gmtime(secs: int = -1) -> struct_time:
+    if secs == -1:
+        secs = time_ns() // 1000000000
+    days = secs // 86400
+    rest = secs - days * 86400
+    z = days + 719468
+    era = z // 146097
+    doe = z - era * 146097
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy + 2) // 153
+    mday = doy - (153 * mp + 2) // 5 + 1
+    mon = mp + 3 if mp < 10 else mp - 9
+    year = yoe + era * 400 + (1 if mon <= 2 else 0)
+    return struct_time(year, mon, mday, rest // 3600, rest % 3600 // 60, rest % 60, _nes_wday(year, mon, mday),
+                       _nes_yday(year, mon, mday), 0)
+
+
+def mktime(t) -> int:
+    if isinstance(t, struct_time):
+        return _C.seq_mktime(__ptr__(t).as_byte())
+    else:
+        tm = struct_time(*t)
+        return _C.seq_mktime(__ptr__(tm).as_byte())
+
+# pytime.h funcs
+
+_ROUND_HALF_EVEN = 0
+_ROUND_CEILING = 1
+_ROUND_FLOOR = 2
+_ROUND_UP = 3
+
+_MIN = 0x8000000000000000
+_MAX = 0x7FFFFFFFFFFFFFFF
+
+def _overflow():
+    raise OverflowError("timestamp too large")
+
+def _add(t1: int, t2: int) -> int:
+    if t2 > 0 and t1 > _MAX - t2:
+        return _MAX
+    elif t2 < 0 and t1 < _MIN - t2:
+        return _MIN
+    else:
+        return t1 + t2
+
+def _mul_check_overflow(a: int, b: int) -> bool:
+    if b != 0:
+        # assert b > 0
+        return (a < _MIN // b) or (_MAX // b < a)
+    else:
+        return False
+
+def _mul(t: int, k: int) -> int:
+    # assert k >= 0
+    if _mul_check_overflow(t, k):
+        return _MAX if t >= 0 else _MIN
+    else:
+        return t * k
+
+def _muldiv(ticks: int, mul: int, div: int) -> int:
+    intpart = ticks / div
+    ticks %= div
+    remaining = _mul(ticks, mul) // div
+    return _add(_mul(intpart, mul), remaining)
+
+def _round_half_even(x: float) -> float:
+    from math import fabs
+
+    rounded = x.__round__()
+    if fabs(x - rounded) == 0.5:
+        rounded = 2.0 * (x / 2.0).__round__()
+    return rounded
+
+def _round(x: float, mode: int) -> float:
+    d = x
+    if mode == _ROUND_HALF_EVEN:
+        d = _round_half_even(d)
+    elif mode == _ROUND_CEILING:
+        d = d.__ceil__()
+    elif mode == _ROUND_FLOOR:
+        d = d.__floor__()
+    elif mode == _ROUND_UP:
+        d = d.__ceil__() if d >= 0 else d.__floor__()
+    return d
+
+def _double_to_denominator(d: float, idenominator: int, mode: int) -> Tuple[int, int]:
+    from math import modf
+
+    denominator = float(idenominator)
+    floatpart, intpart = modf(d)
+
+    floatpart *= denominator
+    floatpart = _round(floatpart, mode)
+    if floatpart >= denominator:
+        floatpart -= denominator
+        intpart += 1.0
+    elif floatpart < 0.0:
+        floatpart += denominator
+        intpart -= 1.0
+    # assert 0.0 <= floatpart < denominator
+
+    if intpart < _MIN or intpart > _MAX:
+        _overflow()
+
+    sec = int(intpart)
+    numerator = int(floatpart)
+    # assert 0 <= numerator < idenominator
+    return sec, numerator
+
+def _time_to_timespec(t: float, mode: int) -> Tuple[int, int]:
+    return _double_to_denominator(t, 1000000000, mode)
+
+def _time_to_timeval(t: float, mode: int) -> Tuple[int, int]:
+    return _double_to_denominator(t, 1000000, mode)
+
+
+# NES: strftime and strptime.
+
+
+@C
+def nes_compat_strftime(format: Ptr[byte], format_size: int, fields: Ptr[int], out: Ptr[byte], capacity: int) -> int:
+    pass
+
+
+@C
+def nes_compat_strptime(string: Ptr[byte], string_size: int, format: Ptr[byte], format_size: int, fields: Ptr[int]) -> int:
+    pass
+
+
+def _nes_strftime(format: str, year: int, mon: int, mday: int, hour: int, min: int, sec: int, wday: int, yday: int,
+                  isdst: int) -> str:
+    if format.find("\0") >= 0:
+        raise ValueError("embedded null character")
+    fields = __array__[int](9)
+    fields[0] = year
+    fields[1] = mon
+    fields[2] = mday
+    fields[3] = hour
+    fields[4] = min
+    fields[5] = sec
+    fields[6] = wday
+    fields[7] = yday
+    fields[8] = isdst
+    capacity = 256
+    out = Ptr[byte](capacity)
+    length = nes_compat_strftime(format.ptr, format.len, fields.ptr, out, capacity)
+    if length > capacity:
+        capacity = length
+        out = Ptr[byte](capacity)
+        nes_compat_strftime(format.ptr, format.len, fields.ptr, out, capacity)
+    return str(out, length)
+
+
+def strftime(format: str, t: Optional[struct_time] = None) -> str:
+    tm = localtime() if t is None else t
+    return _nes_strftime(format, tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_wday,
+                         tm.tm_yday, tm.tm_isdst)
+
+
+def _nes_is_leap(year: int) -> bool:
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+
+def _nes_yday(year: int, mon: int, mday: int) -> int:
+    before = (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
+    return before[mon - 1] + mday + (1 if mon > 2 and _nes_is_leap(year) else 0)
+
+
+def _nes_wday(year: int, mon: int, mday: int) -> int:
+    """Monday 0, from the proleptic Gregorian ordinal as in CPython's datetime (day 1 of year 1 is a Monday)."""
+    y = year - 1
+    ordinal = y * 365 + y // 4 - y // 100 + y // 400 + _nes_yday(year, mon, mday)
+    return (ordinal + 6) % 7
+
+
+def _nes_strptime(string: str, format: str) -> Tuple[int, int, int, int, int, int]:
+    """Year, month, day, hour, minute and second of string, with CPython's defaults 1900-01-01 00:00:00 and errors."""
+    i = 0
+    while i < format.len:
+        if format.ptr[i] == byte(37) and i + 1 < format.len:
+            directive = format.ptr[i + 1]
+            if directive == byte(102) or directive == byte(122) or directive == byte(90) or directive == byte(58):
+                raise NotImplementedError(f"strptime directive %{str(format.ptr + i + 1, 1)} is not supported")
+            i += 2
+        else:
+            i += 1
+    fields = __array__[int](6)
+    fields[0] = 1900
+    fields[1] = 1
+    fields[2] = 1
+    fields[3] = 0
+    fields[4] = 0
+    fields[5] = 0
+    end = nes_compat_strptime(string.ptr, string.len, format.ptr, format.len, fields.ptr)
+    if end < 0:
+        raise ValueError(f"time data {repr(string)} does not match format {repr(format)}")
+    if end < string.len:
+        raise ValueError(f"unconverted data remains: {str(string.ptr + end, string.len - end)}")
+    year, mon, mday = fields[0], fields[1], fields[2]
+    days = (31, 29 if _nes_is_leap(year) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    if mday > days[mon - 1]:
+        raise ValueError(f"day {mday} must be in range 1..{days[mon - 1]} for month {mon} in year {year}")
+    return (year, mon, mday, fields[3], fields[4], fields[5])
+
+
+def strptime(string: str, format: str = "%a %b %d %H:%M:%S %Y") -> struct_time:
+    year, mon, mday, hour, min, sec = _nes_strptime(string, format)
+    return struct_time(year, mon, mday, hour, min, sec, _nes_wday(year, mon, mday), _nes_yday(year, mon, mday), -1)

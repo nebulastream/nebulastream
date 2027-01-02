@@ -31,4 +31,14 @@ int64_t nes_compat_valid_ascii(const char* data, int64_t size);
 /// of bytes written to out (at least size / 4 * 3 bytes of room), or -1 if the input is not clean; the caller then decodes
 /// it with its exact loop (CPython skips characters outside the alphabet, and has its own padding rules and errors).
 int64_t nes_compat_b64decode(const char* data, int64_t size, char* out, int64_t urlsafe);
+
+/// time.strftime with libc's strftime in the C locale, as CPython's with its default LC_TIME. fields holds year, month
+/// (1-12), day, hour, minute, second, weekday (Monday 0), day of the year (1-366) and isdst. Returns the length of the
+/// result and writes it to out if it fits in capacity bytes; the caller calls again with a larger buffer if not.
+int64_t nes_compat_strftime(const char* format, int64_t formatSize, const int64_t* fields, char* out, int64_t capacity);
+
+/// time.strptime with libc's strptime in the C locale. fields holds the defaults on entry (CPython's: 1900-01-01
+/// 00:00:00) and year, month (1-12), day, hour, minute and second on return. Returns -1 if the string does not match
+/// the format, else the number of bytes that the format consumed.
+int64_t nes_compat_strptime(const char* string, int64_t stringSize, const char* format, int64_t formatSize, int64_t* fields);
 }
