@@ -22,6 +22,7 @@
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Functions/EvaluateUnlessNull.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
@@ -42,28 +43,30 @@ CastToUnixTimestampPhysicalFunction::CastToUnixTimestampPhysicalFunction(Physica
 VarVal CastToUnixTimestampPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
     const auto value = childFunction.execute(record, arena);
-    if (value.isNullable() && value.isNull())
-    {
-        return VarVal{0, true, true}.castToType(outputType.type);
-    }
-
-    const auto var = value.getRawValueAs<VariableSizedData>();
-    const auto parsedMilliSeconds = nautilus::invoke(
-        +[](const uint32_t size, const char* timestamp) -> uint64_t
+    return evaluateUnlessNull(
+        value.isNullable(),
+        value.isNull(),
+        VarVal{0, true, true}.castToType(outputType.type),
+        [&]
         {
-            try
-            {
-                return parse_timestamp_to_unix_milliseconds(rust::Str{timestamp, size});
-            }
-            catch (const std::exception& error)
-            {
-                throw FormattingError("CastToUnixTs: {}", error.what());
-            }
-        },
-        var.getSize(),
-        static_cast<nautilus::val<const char*>>(var.getContent()));
+            const auto var = value.getRawValueAs<VariableSizedData>();
+            const auto parsedMilliSeconds = nautilus::invoke(
+                +[](const uint32_t size, const char* timestamp) -> uint64_t
+                {
+                    try
+                    {
+                        return parse_timestamp_to_unix_milliseconds(rust::Str{timestamp, size});
+                    }
+                    catch (const std::exception& error)
+                    {
+                        throw FormattingError("CastToUnixTs: {}", error.what());
+                    }
+                },
+                var.getSize(),
+                static_cast<nautilus::val<const char*>>(var.getContent()));
 
-    return VarVal{parsedMilliSeconds, value.isNullable(), false}.castToType(outputType.type);
+            return VarVal{parsedMilliSeconds, value.isNullable(), false}.castToType(outputType.type);
+        });
 }
 
 PhysicalFunctionRegistryReturnType CastToUnixTimestampPhysicalFunction::createCastToUnixTs(PhysicalFunctionRegistryArguments arguments)
