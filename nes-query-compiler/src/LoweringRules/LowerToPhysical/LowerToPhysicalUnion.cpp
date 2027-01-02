@@ -19,12 +19,12 @@
 #include <ranges>
 #include <vector>
 
-#include <DataTypes/UnboundField.hpp>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Schema/Schema.hpp>
-#include <Schema/SchemaFwd.hpp>
+#include <Traits/FieldMappingTrait.hpp>
+#include <Traits/FieldOrderingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/SchemaFactory.hpp>
 #include <ErrorHandling.hpp>
@@ -51,20 +51,23 @@ LoweringRuleResultSubgraph LowerToPhysicalUnion::apply(LogicalOperator logicalOp
 
     const auto outputSchema = createPhysicalOutputSchema(traitSet);
 
+    /// All children produce the same logical fields, but the physical names of a field can differ between the children and the union.
+    const auto orderedOutputFields = traitSet.get<FieldOrderingTrait>()->getOrderedFields();
+    const auto getPhysicalNames = [&orderedOutputFields](const FieldMappingTrait& fieldMapping)
+    {
+        return orderedOutputFields | std::views::transform([&](const auto& field) { return getPhysicalName(fieldMapping, field); })
+            | std::ranges::to<std::vector>();
+    };
+    const auto outputNames = getPhysicalNames(*traitSet.get<FieldMappingTrait>());
     auto renames = unionChildren
         | std::views::transform(
                        [&](const auto& childOperator)
                        {
                            const auto childTraitSet = childOperator->getTraitSet();
                            const auto childOutputSchema = createPhysicalOutputSchema(childTraitSet);
-                           constexpr auto extractNames = [](const Schema<QualifiedUnboundField, Ordered>& schema)
-                           {
-                               return schema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
-                                   | std::ranges::to<std::vector>();
-                           };
 
                            return std::make_shared<PhysicalOperatorWrapper>(
-                               UnionRenamePhysicalOperator{extractNames(childOutputSchema), extractNames(outputSchema)},
+                               UnionRenamePhysicalOperator{getPhysicalNames(*childTraitSet.template get<FieldMappingTrait>()), outputNames},
                                childOutputSchema,
                                outputSchema,
                                memoryLayoutType,

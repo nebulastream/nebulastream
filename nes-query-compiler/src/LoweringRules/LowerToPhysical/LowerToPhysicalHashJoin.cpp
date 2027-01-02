@@ -76,7 +76,7 @@
 #include <Util/Common.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/SchemaFactory.hpp>
-#include <Watermark/TimeFunction.hpp>
+#include <Util/TimeFunctionLowering.hpp>
 #include <Watermark/WatermarkGapThrottle.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
 #include <WindowTypes/Types/TimeBasedWindowType.hpp>
@@ -194,12 +194,14 @@ getJoinFieldExtensionsLeftRight(const LogicalOperator& leftChild, const LogicalO
             }
             else
             {
+                const auto leftPhysicalName = getPhysicalName(*leftChild.getTraitSet().get<FieldMappingTrait>(), leftField.unbound());
+                const auto rightPhysicalName = getPhysicalName(*rightChild.getTraitSet().get<FieldMappingTrait>(), rightField.unbound());
                 leftJoinNames.emplace_back(
                     FieldNamesExtension{
-                        .oldField = leftField, .newField = QualifiedUnboundField{leftField.getLastName(), leftField.getDataType()}});
+                        .oldField = leftField, .newField = QualifiedUnboundField{leftPhysicalName, leftField.getDataType()}});
                 rightJoinNames.emplace_back(
                     FieldNamesExtension{
-                        .oldField = rightField, .newField = QualifiedUnboundField{rightField.getLastName(), rightField.getDataType()}});
+                        .oldField = rightField, .newField = QualifiedUnboundField{rightPhysicalName, rightField.getDataType()}});
             }
         });
 
@@ -213,10 +215,12 @@ std::pair<Schema<QualifiedUnboundField, Ordered>, std::vector<std::shared_ptr<Ph
     const MemoryLayoutType& memoryLayoutType)
 {
     auto currentFields = createPhysicalOutputSchema(inputOperator.getTraitSet()) | std::ranges::to<std::vector<QualifiedUnboundField>>();
+    const auto inputFieldMapping = inputOperator.getTraitSet().get<FieldMappingTrait>();
     std::vector<std::shared_ptr<PhysicalOperatorWrapper>> mapPhysicalOperators;
     for (const auto& [oldField, newField] : fieldNameExtensions)
     {
-        if (oldField.getLastName() == newField.getFullyQualifiedName() and oldField.getDataType() == newField.getDataType())
+        if (getPhysicalName(*inputFieldMapping, oldField.unbound()) == newField.getFullyQualifiedName()
+            and oldField.getDataType() == newField.getDataType())
         {
             continue;
         }
@@ -225,7 +229,7 @@ std::pair<Schema<QualifiedUnboundField, Ordered>, std::vector<std::shared_ptr<Ph
         const FieldAccessLogicalFunction fieldAccessOldField(oldField);
         const CastToTypeLogicalFunction castToTypeFunction(newField.getDataType(), fieldAccessOldField);
         const PhysicalFunction castedPhysicalFunction
-            = QueryCompilation::FunctionProvider::lowerFunction(castToTypeFunction, *inputOperator.getTraitSet().get<FieldMappingTrait>());
+            = QueryCompilation::FunctionProvider::lowerFunction(castToTypeFunction, *inputFieldMapping);
 
         /// Get a copy of the current input schema before adding to the inputSchemaOfMap the newly added field
         auto inputSchema = Schema<QualifiedUnboundField, Ordered>{currentFields};
@@ -408,7 +412,7 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
     const HJBuildPhysicalOperator leftBuildOperator{
         handlerId,
         JoinBuildSideType::Left,
-        TimeFunction::create(timeStampFieldLeft),
+        lowerTimeFunction(timeStampFieldLeft, *leftOperator.getTraitSet().get<FieldMappingTrait>()),
         leftTupleLayout,
         leftHashMapConfig,
         std::move(leftKeyFunctions),
@@ -418,7 +422,7 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
     const HJBuildPhysicalOperator rightBuildOperator{
         handlerId,
         JoinBuildSideType::Right,
-        TimeFunction::create(timeStampFieldRight),
+        lowerTimeFunction(timeStampFieldRight, *rightOperator.getTraitSet().get<FieldMappingTrait>()),
         rightTupleLayout,
         rightHashMapConfig,
         std::move(rightKeyFunctions),

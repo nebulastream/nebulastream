@@ -64,8 +64,9 @@ NES::ScanPhysicalOperator createScanOperator(
         return std::optional<NES::SourceDescriptor>{};
     }();
 
+    const auto inputFieldMapping = projectionOp->getChild()->getTraitSet().get<NES::FieldMappingTrait>();
     auto inputFieldNames = projectionOp->getAccessedFields()
-        | std::views::transform([](const auto& field) -> NES::QualifiedIdentifier { return field.getFullyQualifiedName(); })
+        | std::views::transform([&](const auto& field) { return NES::getPhysicalName(*inputFieldMapping, field.unbound()); })
         | std::ranges::to<std::vector>();
 
     const auto memoryProvider = NES::LowerSchemaProvider::lowerSchema(bufferSize, inputSchema, memoryLayoutType);

@@ -11,4 +11,5 @@
 # limitations under the License.
 
 add_source_files(nes-query-compiler
-        SchemaFactory.cpp)
+        SchemaFactory.cpp
+        TimeFunctionLowering.cpp)

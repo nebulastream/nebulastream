@@ -55,7 +55,7 @@
 #include <Traits/OutputOriginIdsTrait.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/SchemaFactory.hpp>
-#include <Watermark/TimeFunction.hpp>
+#include <Util/TimeFunctionLowering.hpp>
 #include <Watermark/WatermarkGapThrottle.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
 #include <WindowTypes/Types/TimeBasedWindowType.hpp>
@@ -65,7 +65,6 @@
 #include <Functions/FieldAccessLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
-#include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
 #include <AggregationPhysicalFunctionRegistry.hpp>
 #include <ErrorHandling.hpp>
@@ -90,6 +89,8 @@ getAggregationPhysicalFunctions(const WindowedAggregationLogicalOperator& logica
     const auto memoryLayoutType = memoryLayoutTypeTrait.value()->memoryLayout;
     const auto physicalInputSchema = createPhysicalOutputSchema(logicalOperator.getChild()->getTraitSet());
     auto tupleLayout = std::make_shared<DefaultPagedVectorTupleLayout>(physicalInputSchema);
+    const auto outputFieldMapping = logicalOperator.getTraitSet().get<FieldMappingTrait>();
+    const auto outputSchema = logicalOperator.getOutputSchema();
     auto bufferRef = LowerSchemaProvider::lowerSchema(configuration.pageSize, physicalInputSchema, memoryLayoutType);
 
     for (const auto& descriptor : aggregationDescriptors)
@@ -103,7 +104,9 @@ getAggregationPhysicalFunctions(const WindowedAggregationLogicalOperator& logica
         auto physicalFinalType = descriptor.function->getAggregateType();
         auto aggregationInputFunction = QueryCompilation::FunctionProvider::lowerFunction(
             fieldAccessFunction, *logicalOperator.getChild().getTraitSet().get<FieldMappingTrait>());
-        const auto resultFieldIdentifier = descriptor.name;
+        const auto resultField = outputSchema.getFieldByName(descriptor.name);
+        INVARIANT(resultField.has_value(), "Aggregation result {} not found in output schema", descriptor.name);
+        const auto resultFieldIdentifier = getPhysicalName(*outputFieldMapping, resultField.value().unbound());
         auto name = descriptor.function->getName();
 
         auto aggregationArguments = AggregationPhysicalFunctionRegistryArguments(
@@ -145,7 +148,9 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
         "Expected time characteristic to be bound");
 
     auto handlerId = getNextOperatorHandlerId();
-    auto timeFunction = TimeFunction::create(std::get<Windowing::BoundTimeCharacteristic>(aggregation->getCharacteristic()));
+    const auto inputFieldMapping = childTraitSet.get<FieldMappingTrait>();
+    auto timeFunction
+        = lowerTimeFunction(std::get<Windowing::BoundTimeCharacteristic>(aggregation->getCharacteristic()), *inputFieldMapping);
     auto windowType = aggregation->getWindowType();
     auto aggregationPhysicalFunctions = getAggregationPhysicalFunctions(*aggregation, conf);
 
@@ -164,26 +169,25 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
     for (auto& nodeFunctionKey : boundGroupingKeys)
     {
         auto loweredFunctionType = nodeFunctionKey.getDataType();
-        keyFunctions.emplace_back(
-            QueryCompilation::FunctionProvider::lowerFunction(
-                nodeFunctionKey, *aggregation->getChild().getTraitSet().get<FieldMappingTrait>()));
+        keyFunctions.emplace_back(QueryCompilation::FunctionProvider::lowerFunction(nodeFunctionKey, *inputFieldMapping));
         keySize += loweredFunctionType.getSizeInBytesWithNull();
     }
     const auto entrySize = sizeof(ChainedHashMapEntry) + keySize + valueSize;
     const auto numberOfBuckets = conf.numberOfPartitions;
     const auto pageSize = conf.pageSize;
 
-    const auto fieldKeyNames
-        = boundGroupingKeys | std::views::transform([](const auto& field) { return QualifiedIdentifier{field->getField().getLastName()}; });
-    const auto fieldValueNames
-        = aggregation->getWindowAggregation()
+    const auto fieldKeyNames = boundGroupingKeys
+        | std::views::transform([&inputFieldMapping](const auto& key)
+                                { return getPhysicalName(*inputFieldMapping, key->getField().unbound()); });
+    const auto windowAggregations = aggregation->getWindowAggregation();
+    const auto fieldValueNames = windowAggregations
         | std::views::transform(
-              [](const auto& projectedAggregation) -> QualifiedIdentifier
-              {
-                  return std::get<TypedLogicalFunction<FieldAccessLogicalFunction>>(projectedAggregation.function->getInputFunction())
-                      ->getField()
-                      .getLastName();
-              });
+                                     [&inputFieldMapping](const auto& projectedAggregation)
+                                     {
+                                         const auto inputFunction = std::get<TypedLogicalFunction<FieldAccessLogicalFunction>>(
+                                             projectedAggregation.function->getInputFunction());
+                                         return getPhysicalName(*inputFieldMapping, inputFunction->getField().unbound());
+                                     });
     const auto& [fieldKeys, fieldValues] = ChainedEntryMemoryProvider::createFieldOffsets(
         physicalInputSchema, fieldKeyNames | std::ranges::to<std::vector>(), fieldValueNames | std::ranges::to<std::vector>());
 
@@ -198,6 +202,24 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
         .fieldKeys = fieldKeys,
         .fieldValues = fieldValues,
         .hashFunction = std::make_shared<MurMur3HashFunction>()};
+
+    /// The build reads the keys from the input record and the probe writes them to the output record.
+    /// The same key can have different physical names in the input and in the output,
+    /// so the probe needs its own names for the same memory layout.
+    auto probeHashMapConfig = hashMapConfig;
+    const auto outputFieldMapping = traitSet.get<FieldMappingTrait>();
+    const auto outputSchema = aggregation.getOutputSchema();
+    const auto& groupingKeysWithName
+        = std::get<std::vector<std::pair<TypedLogicalFunction<FieldAccessLogicalFunction>, std::optional<Identifier>>>>(
+            aggregation->getGroupingKeysWithName());
+    for (size_t i = 0; i < groupingKeysWithName.size(); ++i)
+    {
+        const auto& outputName = groupingKeysWithName[i].second;
+        INVARIANT(outputName.has_value(), "Aggregation target field name must be set");
+        const auto outputField = outputSchema.getFieldByName(outputName.value());
+        INVARIANT(outputField.has_value(), "Grouping key {} not found in output schema", outputName.value());
+        probeHashMapConfig.fieldKeys.at(i).fieldIdentifier = getPhysicalName(*outputFieldMapping, outputField.value().unbound());
+    }
 
     auto sliceAndWindowStore = std::make_unique<DefaultTimeBasedSliceStore>(
         windowType.getSize().getTime(), windowType.getSlide().getTime(), conf.sliceCacheConfiguration);
@@ -216,7 +238,7 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
         });
     const AggregationBuildPhysicalOperator build{
         handlerId, std::move(timeFunction), std::move(sliceStoreRef), aggregationPhysicalFunctions, hashMapConfig, keyFunctions};
-    const AggregationProbePhysicalOperator probe{hashMapConfig, aggregationPhysicalFunctions, handlerId, windowMetaData};
+    const AggregationProbePhysicalOperator probe{probeHashMapConfig, aggregationPhysicalFunctions, handlerId, windowMetaData};
 
     auto handler = std::make_shared<AggregationOperatorHandler>(
         *inputOriginIds | std::ranges::to<std::vector>(),

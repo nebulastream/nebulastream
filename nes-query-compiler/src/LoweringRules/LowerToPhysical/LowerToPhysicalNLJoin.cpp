@@ -63,7 +63,7 @@
 #include <Util/Common.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/SchemaFactory.hpp>
-#include <Watermark/TimeFunction.hpp>
+#include <Util/TimeFunctionLowering.hpp>
 #include <Watermark/WatermarkGapThrottle.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
 #include <WindowTypes/Types/TimeBasedWindowType.hpp>
@@ -77,16 +77,17 @@ namespace NES
 
 namespace
 {
-std::vector<QualifiedIdentifier>
-getJoinFieldNames(const Schema<QualifiedUnboundField, Ordered>& inputSchema, const LogicalFunction& joinFunction)
+/// Returns the physical names of all fields in the join function that the child with this field mapping produces.
+std::vector<QualifiedIdentifier> getJoinFieldNames(const FieldMappingTrait& childFieldMapping, const LogicalFunction& joinFunction)
 {
     return BFSRange(joinFunction)
         | std::views::filter([](const auto& child) { return child.template tryGetAs<FieldAccessLogicalFunction>().has_value(); })
-        | std::views::transform([](const auto& child) { return child.template tryGetAs<FieldAccessLogicalFunction>().value()->getField(); })
-        | std::views::filter([&](const auto& field) { return inputSchema.contains(field.getLastName()); })
-        | std::views::transform([](const auto& field) { return QualifiedIdentifier{field.getLastName()}; })
-        | std::ranges::to<std::vector>();
-};
+        | std::views::transform(
+               [&](const auto& child)
+               { return childFieldMapping.getMapping(child.template getAs<FieldAccessLogicalFunction>()->getField().unbound()); })
+        | std::views::filter([](const auto& physicalName) { return physicalName.has_value(); })
+        | std::views::transform([](const auto& physicalName) { return physicalName.value(); }) | std::ranges::to<std::vector>();
+}
 }
 
 LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalOperator)
@@ -168,8 +169,8 @@ LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalO
         });
 
     const auto currentJoinType = join->getJoinType();
-    const auto leftKeyFieldNames = getJoinFieldNames(leftInputSchema, logicalJoinFunction);
-    const auto rightKeyFieldNames = getJoinFieldNames(rightInputSchema, logicalJoinFunction);
+    const auto leftKeyFieldNames = getJoinFieldNames(*children[0].getTraitSet().get<FieldMappingTrait>(), logicalJoinFunction);
+    const auto rightKeyFieldNames = getJoinFieldNames(*children[1].getTraitSet().get<FieldMappingTrait>(), logicalJoinFunction);
 
     /// Create trigger strategy based on join type
     using JT = JoinLogicalOperator::JoinType;
@@ -198,9 +199,17 @@ LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalO
         createTriggerStrategy());
 
     const NLJBuildPhysicalOperator leftBuildOperator{
-        handlerId, JoinBuildSideType::Left, TimeFunction::create(timeStampFieldLeft), leftTupleLayout, std::move(sliceStoreRefLeft)};
+        handlerId,
+        JoinBuildSideType::Left,
+        lowerTimeFunction(timeStampFieldLeft, *children[0].getTraitSet().get<FieldMappingTrait>()),
+        leftTupleLayout,
+        std::move(sliceStoreRefLeft)};
     const NLJBuildPhysicalOperator rightBuildOperator{
-        handlerId, JoinBuildSideType::Right, TimeFunction::create(timeStampFieldRight), rightTupleLayout, std::move(sliceStoreRefRight)};
+        handlerId,
+        JoinBuildSideType::Right,
+        lowerTimeFunction(timeStampFieldRight, *children[1].getTraitSet().get<FieldMappingTrait>()),
+        rightTupleLayout,
+        std::move(sliceStoreRefRight)};
 
     auto joinSchema = JoinSchema(leftInputSchema, rightInputSchema, outputSchema);
 

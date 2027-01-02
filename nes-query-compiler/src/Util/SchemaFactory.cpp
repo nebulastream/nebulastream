@@ -56,4 +56,11 @@ Schema<QualifiedUnboundField, Ordered> createPhysicalOutputSchema(const TraitSet
     const auto fieldOrderingOpt = traitSet.get<FieldOrderingTrait>();
     return createSchemaFromTraits(outputFieldMappingOpt->getUnderlying(), fieldOrderingOpt->getOrderedFields());
 }
+
+QualifiedIdentifier getPhysicalName(const FieldMappingTrait& fieldMapping, const UnqualifiedUnboundField& field)
+{
+    const auto physicalName = fieldMapping.getMapping(field);
+    PRECONDITION(physicalName.has_value(), "Field mapping trait does not contain mapping for field {}", field);
+    return physicalName.value();
+}
 }

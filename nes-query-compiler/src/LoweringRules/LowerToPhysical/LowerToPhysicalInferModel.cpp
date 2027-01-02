@@ -27,6 +27,7 @@
 #include <Operators/InferModelLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Schema/Schema.hpp>
+#include <Traits/FieldMappingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/SchemaFactory.hpp>
@@ -56,15 +57,21 @@ LoweringRuleResultSubgraph LowerToPhysicalInferModel::apply(LogicalOperator logi
     }
     auto model = std::move(*compiled);
 
-    /// Create the physical operator. Both input and output field names come from the model's
-    /// declared schema. The runtime `record.read` lookup matches by canonical identifier text,
-    /// and `withInferredSchema` already verified the child carries fields with these names.
-    /// The operator owns its own thread-local runtime pool; no OperatorHandler needed.
-    const auto toIdList = [](const auto& fields)
+    /// The model's declared schema gives the order and the logical names of the inputs and outputs.
+    /// `withInferredSchema` already verified that the child has a field for each model input.
+    const auto getPhysicalNames = [](const auto& modelFields, const LogicalOperator& producer)
     {
-        return fields
-            | std::views::transform([](const UnqualifiedUnboundField& field)
-                                    { return static_cast<QualifiedIdentifier>(field.getFullyQualifiedName()); })
+        const auto fieldMapping = producer.getTraitSet().get<FieldMappingTrait>();
+        const auto producedFields = producer.getOutputSchema();
+        return modelFields
+            | std::views::transform(
+                   [&](const UnqualifiedUnboundField& modelField)
+                   {
+                       /// The mapping is keyed by name and data type, so the lookup needs the field of the producer.
+                       const auto field = producedFields[modelField.getFullyQualifiedName()];
+                       INVARIANT(field.has_value(), "Model field {} not found in schema", modelField);
+                       return getPhysicalName(*fieldMapping, field->unbound());
+                   })
             | std::ranges::to<std::vector>();
     };
     /// VARSIZED is the bulk-byte escape hatch: the validation when a model is created enforces
@@ -73,8 +80,12 @@ LoweringRuleResultSubgraph LowerToPhysicalInferModel::apply(LogicalOperator logi
     const auto& modelOutputs = inferModelOp.get().getModel().getSchema().outputs;
     const bool varsizedInput = modelInputs.size() > 0 && modelInputs.begin()->getDataType().isType(DataType::Type::VARSIZED);
     const bool varsizedOutput = modelOutputs.size() > 0 && modelOutputs.begin()->getDataType().isType(DataType::Type::VARSIZED);
-    auto physicalOperator
-        = InferModelPhysicalOperator(std::move(model), toIdList(modelInputs), toIdList(modelOutputs), varsizedInput, varsizedOutput);
+    auto physicalOperator = InferModelPhysicalOperator(
+        std::move(model),
+        getPhysicalNames(modelInputs, inferModelOp.getChildren().at(0)),
+        getPhysicalNames(modelOutputs, logicalOperator),
+        varsizedInput,
+        varsizedOutput);
 
     NES_DEBUG("Lowering InferModel operator for model '{}' to InferModelPhysicalOperator", inferModelOp.get().getModel().getName())
 
