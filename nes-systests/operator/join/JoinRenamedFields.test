@@ -1,0 +1,45 @@
+# name: operator/join/JoinRenamedFields.test
+# description: Joins whose key or timestamp takes over the name of another field
+# groups: [Join, WindowOperators, Projection]
+
+CREATE LOGICAL SOURCE l(lid UINT64 NOT NULL, k UINT64 NOT NULL, lts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR l TYPE File;
+ATTACH INLINE
+1,7,100000
+2,8,101000
+
+CREATE LOGICAL SOURCE r(rid UINT64 NOT NULL, rk UINT32 NOT NULL, rts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR r TYPE File;
+ATTACH INLINE
+7,7,100000
+9,9,101000
+
+# The timestamp takes over the name of the original timestamp, with a hash join and a nested loop join
+SELECT start, lid, old, rid FROM (SELECT * FROM (SELECT lid, k, lts + UINT64(5000) AS lts, lts AS old FROM l) INNER JOIN (SELECT rid, rts + UINT64(5000) AS rts FROM r) ON k = rid WINDOW TUMBLING(lts, rts, SIZE 1 SEC)) INTO File();
+----
+105000,1,100000,7
+
+SELECT start, lid, old, rid FROM (SELECT * FROM (SELECT lid, k, lts + UINT64(5000) AS lts, lts AS old FROM l) INNER JOIN (SELECT rid, rts + UINT64(5000) AS rts FROM r) ON k <= rid WINDOW TUMBLING(lts, rts, SIZE 1 SEC)) INTO File();
+----
+105000,1,100000,7
+106000,2,101000,9
+
+# The join key is swapped, with a hash join, a cast of the key, and a nested loop join
+SELECT lid, k, rid FROM (SELECT * FROM (SELECT k AS lid, lid AS k, lts FROM l) INNER JOIN (SELECT rid, rts FROM r) ON lid = rid WINDOW TUMBLING(lts, rts, SIZE 1 SEC)) INTO File();
+----
+7,1,7
+
+SELECT lid, k, rk FROM (SELECT * FROM (SELECT k AS lid, lid AS k, lts FROM l) INNER JOIN (SELECT rk, rts FROM r) ON lid = rk WINDOW TUMBLING(lts, rts, SIZE 1 SEC)) INTO File();
+----
+7,1,7
+
+SELECT lid, k, rid FROM (SELECT * FROM (SELECT k AS lid, lid AS k, lts FROM l) INNER JOIN (SELECT rid, rts FROM r) ON lid <= rid WINDOW TUMBLING(lts, rts, SIZE 1 SEC)) INTO File();
+----
+7,1,7
+8,2,9
+
+# The join key of an outer join is swapped
+SELECT lid, k, rid FROM (SELECT * FROM (SELECT k AS lid, lid AS k, lts FROM l) LEFT JOIN (SELECT rid, rts FROM r) ON lid = rid WINDOW TUMBLING(lts, rts, SIZE 1 SEC)) INTO File();
+----
+7,1,7
+8,2,NULL

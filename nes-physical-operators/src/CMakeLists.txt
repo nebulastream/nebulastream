@@ -13,6 +13,7 @@
 add_source_files(nes-physical-operators
         PhysicalPlan.cpp
         MapPhysicalOperator.cpp
+        ProjectionPhysicalOperator.cpp
         SelectionPhysicalOperator.cpp
         UnionPhysicalOperator.cpp
         UnionRenamePhysicalOperator.cpp

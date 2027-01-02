@@ -1,0 +1,31 @@
+# name: operator/union/UnionRenamedFields.test
+# description: Unions where a field takes over the name of another field in some of the inputs
+# groups: [Union, Projection]
+
+CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL, a INT32 NOT NULL, b INT32 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+1,5,3,100000
+2,4,7,100500
+
+# Only the second input swaps the fields
+SELECT id, a, b FROM (SELECT id, a, b FROM stream UNION SELECT id, b AS a, a AS b FROM stream) INTO File();
+----
+1,5,3
+2,4,7
+1,3,5
+2,7,4
+
+# Only the first input swaps the fields
+SELECT id, a, b FROM (SELECT id, b AS a, a AS b FROM stream UNION SELECT id, a, b FROM stream) INTO File();
+----
+1,5,3
+2,4,7
+1,3,5
+2,7,4
+
+# A window aggregation reads the swapped fields
+SELECT id, MIN(a) AS low, MAX(b) AS high FROM (SELECT id, a, b, ts FROM stream UNION SELECT id, b AS a, a AS b, ts FROM stream) GROUP BY id WINDOW TUMBLING(ts, SIZE 1 SEC) INTO File();
+----
+1,3,5
+2,4,7

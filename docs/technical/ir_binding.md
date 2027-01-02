@@ -28,7 +28,7 @@ We use a `Schema` class that is a wrapper around a container that calculates for
 We explicitly handle the order of fields through `CalcTargetOrderRule`, `DecideFieldOrder`, and the `FieldOrderTrait`.
 In the rest of the logical optimization, the schema order is not accessible, preventing accidental changes to the order or introduction of transitive dependencies.
 
-We use a `FieldMapping` trait along with `DecideFieldMappings` to address read-write conflicts in projections.
+`DecideFieldMappings` stores the physical name of each field in the `FieldMapping` trait.
 
 # Identifiers
 
@@ -161,16 +161,13 @@ This solves the outlined problems:
 
 # Field Mappings
 
-Since we don't have source prefixes anymore, we cannot sweep the read-write conflicts in projections caused by the sequential in-place application of `MapPhysicalOperators` under the rug anymore.
-Of course, we also don't want to break pipelines unnecessarily; the projections in the example query should still run in one pipeline.
-But this means we cannot just materialize the new field under the intended name; we need to either redirect reads to, or writes to, the field where there is a conflict between the old and new versions.
-We choose to implement redirecting the write, as we found it easier to reason about.
+Since we don't have source prefixes anymore, an output field of a projection can have the name of an input field that other output fields read, as in `SELECT b AS a, a AS b`.
+`ProjectionPhysicalOperator` evaluates all functions on the input record and writes the results to a new record.
+Therefore, no function can read the result of another function of the same projection, and the projection does not need to break the pipeline.
 
-Once we have identified such a conflict, we store in the `FieldMappingTrait` a mapping of `oldfieldname` to `oldfieldname.new`, and propagate it upwards (towards the sink) along every operator that outputs a field of the same name.
+`DecideFieldMappings` stores the physical name of each output field in the `FieldMappingTrait`.
 During lowering, this mapping is used both to create the schemas for physical operators and to lower logical functions.
-
-To let `DecideFieldMappings` calculate this mapping for an operator, the operator must implement the `Reprojecter` interface.
-Of our operators, Projection and WindowedAggregation do so.
+The physical name is the last name of the field.
 
 # Field Orders
 
