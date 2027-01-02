@@ -78,6 +78,12 @@ class Value:
             return self.kind == KIND_NULL
         return False
 
+    @staticmethod
+    def __nes_null__() -> Value:
+        """The value of an empty Optional[Value] (NES's Codon unwraps to it): a JSON null, so an Optional[Value] acts as a
+        Value, and a method of it raises as the method of None does in CPython."""
+        return Value(KIND_NULL)
+
     def __is_none__(self) -> bool:
         """`value is None` (NES's Codon calls this): a JSON null is None, as the None of CPython's json.loads."""
         return self.kind == KIND_NULL
