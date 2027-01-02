@@ -169,6 +169,35 @@ We choose to implement redirecting the write, as we found it easier to reason ab
 Once we have identified such a conflict, we store in the `FieldMappingTrait` a mapping of `oldfieldname` to `oldfieldname.new`, and propagate it upwards (towards the sink) along every operator that outputs a field of the same name.
 During lowering, this mapping is used both to create the schemas for physical operators and to lower logical functions.
 
+## Logical and Physical Names
+
+The mapping gives each field two names.
+The *logical* name is the name of the `Field`, for example `A`.
+The *physical* name is the name under which the records contain the field at runtime.
+It is either the logical name or the redirected name, for example `A.NEW`.
+
+The lowering rules resolve the physical names.
+Physical operators only receive physical names and do not know the `FieldMappingTrait`.
+A lowering rule must therefore never pass the logical name of a field to a physical operator.
+If it does, the operator does not find the field, or it reads another field that has this name, which gives a wrong result without an error.
+
+Each operator has its own mapping, so the rule must use the mapping of the operator that produces the field:
+
+- For a field that the operator reads, use the trait of the child.
+- For a field that the operator writes, use the trait of the operator itself.
+
+The same logical field can have different physical names in the input and in the output of an operator, and in the different children of a union.
+
+| To lower | Use |
+|---|---|
+| a schema | `createPhysicalOutputSchema(traitSet)` |
+| a logical function | `FunctionProvider::lowerFunction(function, fieldMapping)` |
+| the time characteristic of a window | `lowerTimeFunction(timeCharacteristic, fieldMapping)` |
+| the name of a single field, for example a grouping key, a join key or a model input | `getPhysicalName(fieldMapping, field)` |
+
+A network source takes over the mapping of the operator below it, so a plan that is split between workers must follow the same rule.
+Test a new lowering rule with a query that swaps two of its input fields, for example `SELECT b AS a, a AS b FROM source`.
+
 To let `DecideFieldMappings` calculate this mapping for an operator, the operator must implement the `Reprojecter` interface.
 Of our operators, Projection and WindowedAggregation do so.
 

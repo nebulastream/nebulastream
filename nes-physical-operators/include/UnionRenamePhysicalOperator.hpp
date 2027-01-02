@@ -15,7 +15,6 @@
 
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/Record.hpp>
@@ -27,7 +26,9 @@ class UnionRenamePhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
     [[nodiscard]] std::string describe() const override;
-    UnionRenamePhysicalOperator(const std::vector<QualifiedIdentifier>& inputFields, std::vector<QualifiedIdentifier> outputFields);
+    /// Writes the input field at each position to the output field at the same position.
+    /// `inputFields` and `outputFields` must have the same size.
+    UnionRenamePhysicalOperator(std::vector<QualifiedIdentifier> inputFields, std::vector<QualifiedIdentifier> outputFields);
 
     [[nodiscard]] std::optional<PhysicalOperator> getChild() const override;
     void setChild(PhysicalOperator child) override;
@@ -35,8 +36,8 @@ public:
     void execute(ExecutionContext& ctx, Record& record) const override;
 
 private:
+    std::vector<QualifiedIdentifier> inputFields;
     std::vector<QualifiedIdentifier> outputFields;
-    std::unordered_map<QualifiedIdentifier, QualifiedIdentifier> identifierMap;
     std::optional<PhysicalOperator> child;
 };
 }

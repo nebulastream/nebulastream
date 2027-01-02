@@ -18,6 +18,7 @@
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Traits/FieldMappingTrait.hpp>
 
 namespace NES
 {
@@ -29,5 +30,10 @@ Schema<QualifiedUnboundField, Ordered> createSchemaFromTraits(
     const Schema<UnqualifiedUnboundField, Ordered>& fieldOrdering);
 
 Schema<QualifiedUnboundField, Ordered> createPhysicalOutputSchema(const TraitSet& traitSet);
+
+/// Returns the name under which the records of the operator with this field mapping contain the field.
+/// It differs from the name of the field if the mapping renames the field.
+/// `field` must be present in `fieldMapping`.
+QualifiedIdentifier getPhysicalName(const FieldMappingTrait& fieldMapping, const UnqualifiedUnboundField& field);
 
 }
