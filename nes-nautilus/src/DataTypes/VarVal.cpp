@@ -286,7 +286,111 @@ nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const V
         varVal.value);
 }
 
-#define DEFINE_OPERATOR_VAR_VAL_BINARY(operatorName, op) \
+namespace
+{
+template <typename T>
+struct IntegerOf
+{
+    using Type = void;
+};
+
+template <typename T>
+requires(std::is_integral_v<T> and not std::is_same_v<T, bool> and not std::is_same_v<T, char>)
+struct IntegerOf<nautilus::val<T>>
+{
+    using Type = T;
+};
+
+template <typename LHS, typename RHS>
+constexpr bool isSignedWithUnsigned = []
+{
+    using Left = IntegerOf<LHS>::Type;
+    using Right = IntegerOf<RHS>::Type;
+    if constexpr (std::is_void_v<Left> or std::is_void_v<Right>)
+    {
+        return false;
+    }
+    else
+    {
+        return std::is_signed_v<Left> != std::is_signed_v<Right>;
+    }
+}();
+
+/// Converts a value to the common type of a signed and an unsigned integer, which must match DataType::join.
+/// C++ would convert the signed value to the unsigned type if the unsigned type has at least 32 bits.
+/// Smaller unsigned types become an int in C++, too.
+template <typename Other, typename T>
+auto toCommonType(const T& value)
+{
+    if constexpr (isSignedWithUnsigned<T, Other>)
+    {
+        using Unsigned = std::conditional_t<std::is_unsigned_v<typename IntegerOf<T>::Type>, T, Other>;
+        if constexpr (sizeof(typename IntegerOf<Unsigned>::Type) >= sizeof(int32_t))
+        {
+            return static_cast<nautilus::val<int64_t>>(value);
+        }
+        else
+        {
+            return value;
+        }
+    }
+    else
+    {
+        return value;
+    }
+}
+
+/// Compares two VarVal operands, comparing mathematical values for mixed-sign integers.
+/// No integer type holds both negative values and all UINT64 values,
+/// so signed-vs-UINT64 handles negative values separately and compares non-negative values as uint64_t.
+/// Other mixed-sign integer pairs are converted to their signed common type.
+template <typename LHS, typename RHS, typename Comparison>
+auto compare(const LHS& lhs, const RHS& rhs, const Comparison& comparison)
+{
+    if constexpr (isSignedWithUnsigned<LHS, RHS>)
+    {
+        using Left = IntegerOf<LHS>::Type;
+        using Right = IntegerOf<RHS>::Type;
+        if constexpr (std::is_same_v<Left, uint64_t>)
+        {
+            const auto isNegative = rhs < nautilus::val<Right>(0);
+            const auto result = comparison(lhs, static_cast<nautilus::val<uint64_t>>(rhs));
+            if constexpr (Comparison{}(0, -1))
+            {
+                return isNegative or result;
+            }
+            else
+            {
+                return not isNegative and result;
+            }
+        }
+        else if constexpr (std::is_same_v<Right, uint64_t>)
+        {
+            const auto isNegative = lhs < nautilus::val<Left>(0);
+            const auto result = comparison(static_cast<nautilus::val<uint64_t>>(lhs), rhs);
+            if constexpr (Comparison{}(-1, 0))
+            {
+                return isNegative or result;
+            }
+            else
+            {
+                return not isNegative and result;
+            }
+        }
+        else
+        {
+            return comparison(toCommonType<RHS>(lhs), toCommonType<LHS>(rhs));
+        }
+    }
+    else
+    {
+        return comparison(lhs, rhs);
+    }
+}
+}
+
+/// The expression calculates the result from the operands lhsVal and rhsVal.
+#define DEFINE_OPERATOR_VAR_VAL_BINARY_WITH(operatorName, op, expression) \
     VarVal VarVal::operatorName(const VarVal& other) const \
     { \
         return std::visit( \
@@ -297,13 +401,14 @@ nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const V
             { \
                 if constexpr (requires(LHS lhs, RHS rhs) { lhs op rhs; }) \
                 { \
+                    const auto result = expression; \
                     if (leftIsNullable or rightIsNullable) \
                     { \
-                        using ResultType = decltype(lhsVal op rhsVal); \
-                        const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, lhsVal op rhsVal); \
+                        using ResultType = std::remove_const_t<decltype(result)>; \
+                        const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, result); \
                         return VarVal{newValue, true, leftIsNull or rightIsNull}; \
                     } \
-                    return VarVal{lhsVal op rhsVal, false, false}; \
+                    return VarVal{result, false, false}; \
                 } \
                 else \
                 { \
@@ -314,6 +419,12 @@ nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const V
             this->value, \
             other.value); \
     }
+#define DEFINE_OPERATOR_VAR_VAL_BINARY(operatorName, op) DEFINE_OPERATOR_VAR_VAL_BINARY_WITH(operatorName, op, lhsVal op rhsVal)
+#define DEFINE_OPERATOR_VAR_VAL_ARITHMETIC(operatorName, op) \
+    DEFINE_OPERATOR_VAR_VAL_BINARY_WITH(operatorName, op, toCommonType<RHS>(lhsVal) op toCommonType<LHS>(rhsVal))
+#define DEFINE_OPERATOR_VAR_VAL_COMPARISON(operatorName, op) \
+    DEFINE_OPERATOR_VAR_VAL_BINARY_WITH( \
+        operatorName, op, compare(lhsVal, rhsVal, [](const auto& left, const auto& right) { return left op right; }))
 #define DEFINE_OPERATOR_VAR_VAL_UNARY(operatorName, op) \
     VarVal VarVal::operatorName() const \
     { \
@@ -347,19 +458,22 @@ VarVal VarVal::operator/(const VarVal& other) const
         [leftIsNullable = this->isNullable(),
          rightIsNullable = other.isNullable(),
          leftIsNull = this->isNull(),
-         rightIsNull = other.isNull()]<typename LHS, typename RHS>(const LHS& lhsVal, const RHS& rhsVal)
+         rightIsNull = other.isNull()]<typename LHS, typename RHS>(const LHS& originalLhs, const RHS& originalRhs)
         {
             if constexpr (requires(LHS l, RHS r) { l / r; })
             {
+                const auto lhsVal = toCommonType<RHS>(originalLhs);
+                const auto rhsVal = toCommonType<LHS>(originalRhs);
+                using Divisor = std::remove_const_t<decltype(rhsVal)>;
                 if (leftIsNullable or rightIsNullable)
                 {
-                    if (rhsVal == RHS{0} and not rightIsNull)
+                    if (rhsVal == Divisor{0} and not rightIsNull)
                     {
                         nautilus::invoke(+[] { throw ArithmeticalError("Can not divide by zero!"); });
                     }
 
                     /// Using safe denominator if it is zero and rhs is null
-                    const auto safeDenominator = nautilus::select(rhsVal == RHS{0}, RHS{1}, rhsVal);
+                    const auto safeDenominator = nautilus::select(rhsVal == Divisor{0}, Divisor{1}, rhsVal);
                     using ResultType = decltype(lhsVal / rhsVal);
                     const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, lhsVal / safeDenominator);
                     return VarVal{newValue, true, leftIsNull or rightIsNull};
@@ -370,7 +484,7 @@ VarVal VarVal::operator/(const VarVal& other) const
             {
                 throw UnknownOperation(
                     std::string("VarVal operation not implemented: ") + " " + +" " + typeid(LHS).name() + " " + typeid(RHS).name());
-                return VarVal{lhsVal, true, true};
+                return VarVal{originalLhs, true, true};
             }
         },
         this->value,
@@ -385,19 +499,22 @@ VarVal VarVal::operator%(const VarVal& other) const
         [leftIsNullable = this->isNullable(),
          rightIsNullable = other.isNullable(),
          leftIsNull = this->isNull(),
-         rightIsNull = other.isNull()]<typename LHS, typename RHS>(const LHS& lhsVal, const RHS& rhsVal)
+         rightIsNull = other.isNull()]<typename LHS, typename RHS>(const LHS& originalLhs, const RHS& originalRhs)
         {
             if constexpr (requires(LHS l, RHS r) { l % r; })
             {
+                const auto lhsVal = toCommonType<RHS>(originalLhs);
+                const auto rhsVal = toCommonType<LHS>(originalRhs);
+                using Divisor = std::remove_const_t<decltype(rhsVal)>;
                 if (leftIsNullable or rightIsNullable)
                 {
-                    if (rhsVal == RHS{0} and not rightIsNull)
+                    if (rhsVal == Divisor{0} and not rightIsNull)
                     {
                         nautilus::invoke(+[] { throw ArithmeticalError("Can not modulo by zero!"); });
                     }
 
                     /// Using safe denominator if it is zero and rhs is null
-                    const auto safeDenominator = nautilus::select(rhsVal == RHS{0}, RHS{1}, rhsVal);
+                    const auto safeDenominator = nautilus::select(rhsVal == Divisor{0}, Divisor{1}, rhsVal);
                     using ResultType = decltype(lhsVal % rhsVal);
                     const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, lhsVal % safeDenominator);
                     return VarVal{newValue, true, leftIsNull or rightIsNull};
@@ -408,7 +525,7 @@ VarVal VarVal::operator%(const VarVal& other) const
             {
                 throw UnknownOperation(
                     std::string("VarVal operation not implemented: ") + " " + +" " + typeid(LHS).name() + " " + typeid(RHS).name());
-                return VarVal{lhsVal, true, true};
+                return VarVal{originalLhs, true, true};
             }
         },
         this->value,
@@ -418,17 +535,17 @@ VarVal VarVal::operator%(const VarVal& other) const
 /// Defining operations on VarVal. In the macro, we use std::variant and std::visit to automatically call the already
 /// existing operations on the underlying nautilus::val<> data types.
 /// For the VarSizedDataType, we define custom operations in the class itself.
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator+, +);
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator-, -);
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator*, *);
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator==, ==);
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator!=, !=);
+DEFINE_OPERATOR_VAR_VAL_ARITHMETIC(operator+, +);
+DEFINE_OPERATOR_VAR_VAL_ARITHMETIC(operator-, -);
+DEFINE_OPERATOR_VAR_VAL_ARITHMETIC(operator*, *);
+DEFINE_OPERATOR_VAR_VAL_COMPARISON(operator==, ==);
+DEFINE_OPERATOR_VAR_VAL_COMPARISON(operator!=, !=);
 DEFINE_OPERATOR_VAR_VAL_BINARY(operator&&, &&);
 DEFINE_OPERATOR_VAR_VAL_BINARY(operator||, ||);
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator<, <);
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator>, >);
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator<=, <=);
-DEFINE_OPERATOR_VAR_VAL_BINARY(operator>=, >=);
+DEFINE_OPERATOR_VAR_VAL_COMPARISON(operator<, <);
+DEFINE_OPERATOR_VAR_VAL_COMPARISON(operator>, >);
+DEFINE_OPERATOR_VAR_VAL_COMPARISON(operator<=, <=);
+DEFINE_OPERATOR_VAR_VAL_COMPARISON(operator>=, >=);
 DEFINE_OPERATOR_VAR_VAL_BINARY(operator&, &);
 DEFINE_OPERATOR_VAR_VAL_BINARY(operator|, |);
 DEFINE_OPERATOR_VAR_VAL_BINARY(operator^, ^);

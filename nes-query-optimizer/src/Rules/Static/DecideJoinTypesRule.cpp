@@ -22,6 +22,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include <DataTypes/DataType.hpp>
 #include <Functions/BooleanFunctions/AndLogicalFunction.hpp>
 #include <Functions/BooleanFunctions/EqualsLogicalFunction.hpp>
 #include <Functions/BooleanFunctions/OrLogicalFunction.hpp>
@@ -47,8 +48,18 @@ namespace NES
 
 namespace
 {
+/// The hash join casts both keys to their common type.
+/// For a signed integer and UINT64 this is INT64, so 2^64 - 1 would match -1.
+bool haveComparableHashJoinKeys(const EqualsLogicalFunction& equals)
+{
+    const auto children = equals.getChildren();
+    const auto left = children.at(0).getDataType();
+    const auto right = children.at(1).getDataType();
+    return not(left.isSignedInteger() and right.isType(DataType::Type::UINT64))
+        and not(left.isType(DataType::Type::UINT64) and right.isSignedInteger());
+}
+
 /// We set the join type to be a Hash-Join if the join function consists of solely functions that are FieldAccessLogicalFunction.
-/// To be more specific, we currently support only
 /// Otherwise, we use a NLJ.
 bool shallUseHashJoin(const LogicalFunction& joinFunction)
 {
@@ -64,6 +75,10 @@ bool shallUseHashJoin(const LogicalFunction& joinFunction)
     for (auto logicalFunction : BFSRange<LogicalFunction>(joinFunction))
     {
         if (not allowedLogicalFunction(logicalFunction))
+        {
+            return false;
+        }
+        if (const auto equals = logicalFunction.tryGetAs<EqualsLogicalFunction>(); equals and not haveComparableHashJoinKeys(equals->get()))
         {
             return false;
         }

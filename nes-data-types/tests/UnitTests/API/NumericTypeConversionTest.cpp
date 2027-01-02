@@ -63,7 +63,7 @@ TEST_P(NumericTypeConversionTest, SimpleTest)
 }
 
 /// This tests the join operation for all possible combinations of basic types
-/// As a ground truth, we use the C++ type promotion rules
+/// As a ground truth, we use the C++ type promotion rules, but a signed and an unsigned type always result in a signed type
 INSTANTIATE_TEST_CASE_P(
     NumericTypeConversionTest,
     NumericTypeConversionTest,
@@ -195,13 +195,13 @@ INSTANTIATE_TEST_CASE_P(
             DataType::Type::INT16,
             DataType::NULLABLE::IS_NULLABLE,
             DataType::NULLABLE::IS_NULLABLE,
-            DataTypeProvider::provideDataType(DataType::Type::UINT32, DataType::NULLABLE::IS_NULLABLE)},
+            DataTypeProvider::provideDataType(DataType::Type::INT64, DataType::NULLABLE::IS_NULLABLE)},
         TypeConversionTestInput{
             DataType::Type::UINT32,
             DataType::Type::INT32,
             DataType::NULLABLE::IS_NULLABLE,
             DataType::NULLABLE::NOT_NULLABLE,
-            DataTypeProvider::provideDataType(DataType::Type::UINT32, DataType::NULLABLE::IS_NULLABLE)},
+            DataTypeProvider::provideDataType(DataType::Type::INT64, DataType::NULLABLE::IS_NULLABLE)},
         TypeConversionTestInput{
             DataType::Type::UINT32,
             DataType::Type::INT64,
@@ -232,19 +232,19 @@ INSTANTIATE_TEST_CASE_P(
             DataType::Type::INT16,
             DataType::NULLABLE::IS_NULLABLE,
             DataType::NULLABLE::IS_NULLABLE,
-            DataTypeProvider::provideDataType(DataType::Type::UINT64, DataType::NULLABLE::IS_NULLABLE)},
+            DataTypeProvider::provideDataType(DataType::Type::INT64, DataType::NULLABLE::IS_NULLABLE)},
         TypeConversionTestInput{
             DataType::Type::UINT64,
             DataType::Type::INT32,
             DataType::NULLABLE::IS_NULLABLE,
             DataType::NULLABLE::NOT_NULLABLE,
-            DataTypeProvider::provideDataType(DataType::Type::UINT64, DataType::NULLABLE::IS_NULLABLE)},
+            DataTypeProvider::provideDataType(DataType::Type::INT64, DataType::NULLABLE::IS_NULLABLE)},
         TypeConversionTestInput{
             DataType::Type::UINT64,
             DataType::Type::INT64,
             DataType::NULLABLE::IS_NULLABLE,
             DataType::NULLABLE::IS_NULLABLE,
-            DataTypeProvider::provideDataType(DataType::Type::UINT64, DataType::NULLABLE::IS_NULLABLE)},
+            DataTypeProvider::provideDataType(DataType::Type::INT64, DataType::NULLABLE::IS_NULLABLE)},
         TypeConversionTestInput{
             DataType::Type::UINT64,
             DataType::Type::FLOAT32,

@@ -138,8 +138,10 @@ struct DataType final
     /// Provides the raw underlying size. This means the raw data type without any additional space, e.g., for null-handling
     [[nodiscard]] uint32_t getSizeInBytesWithoutNull() const;
 
-    /// Determines common data type for this and other data type. Returns @Type::UNDEFINED if it cannot find a common type.
-    /// example usage a binary arithmetical function: 'const auto commonStamp = left->getStamp().join(right->getStamp());'
+    /// Returns the common data type for this and otherDataType, or std::nullopt if they are incompatible.
+    /// Numeric types follow C++ usual arithmetic conversions,
+    /// except a signed and an unsigned integer always produce a signed type (INT32 or INT64).
+    /// The result is nullable if either operand is nullable.
     [[nodiscard]] std::optional<DataType> join(const DataType& otherDataType) const;
     [[nodiscard]] DataType::NULLABLE joinNullable(const DataType& otherDataType) const;
 

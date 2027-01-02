@@ -34,9 +34,9 @@ namespace
 
 std::optional<NES::DataType> inferNumericDataType(const NES::DataType& left, const NES::DataType& right)
 {
-    /// We infer the data types between two numerics by following the c++ rules. For example, anything below i32 will be casted to a i32.
-    /// Unsigned and signed of the same data type will be casted to the unsigned data type.
-    /// For a playground, please take a look at the godbolt link: https://godbolt.org/z/j1cTfczbh
+    /// C++ usual arithmetic conversions can pick the unsigned type for mixed-sign integers,
+    /// turning negative values into large positive ones.
+    /// Keep in sync with VarVal.
     constexpr int8_t sizeOfIntInBytes = sizeof(int32_t);
     constexpr int8_t sizeOfLongInBytes = sizeof(int64_t);
     const auto isNullable = left.nullable or right.nullable ? NES::DataType::NULLABLE::IS_NULLABLE : NES::DataType::NULLABLE::NOT_NULLABLE;
@@ -65,7 +65,14 @@ std::optional<NES::DataType> inferNumericDataType(const NES::DataType& left, con
 
     if (right.isInteger() and left.isInteger())
     {
-        /// We need to still cast here to an integer, as the lowerBound is a member of Integer and not of Numeric
+        const auto unsignedSize = left.isSignedInteger() ? right.getSizeInBytesWithoutNull() : left.getSizeInBytesWithoutNull();
+        if (left.isSignedInteger() != right.isSignedInteger() and unsignedSize >= sizeOfIntInBytes)
+        {
+            /// INT64 represents all values of UINT32.
+            /// There is no larger type for UINT64.
+            return NES::DataTypeProvider::provideDataType(NES::DataType::Type::INT64, isNullable);
+        }
+
         if (left.getSizeInBytesWithoutNull() < sizeOfIntInBytes and right.getSizeInBytesWithoutNull() < sizeOfIntInBytes)
         {
             return NES::DataTypeProvider::provideDataType(NES::DataType::Type::INT32, isNullable);
