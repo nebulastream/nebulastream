@@ -157,7 +157,9 @@ Record MedianAggregationPhysicalFunction::lower(
         containsNull = readNull(aggregationState);
     }
 
-    const VarVal zero{nautilus::val<uint64_t>{0}, true, true};
+    /// Every path must leave the same `nullable` flag: the assignment below copies it, and tracing does not see it.
+    /// Tracing merges the paths anyway, and code that branches on the flag would then run the code of one path for all.
+    const VarVal zero{nautilus::val<uint64_t>{0}, resultType.nullable, containsNull};
     VarVal medianValue = zero.castToType(resultType.type);
 
     if (!containsNull)
