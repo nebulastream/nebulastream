@@ -1,0 +1,6 @@
+old 1 "median_ns_per_row": 4768.9
+new 1 "median_ns_per_row": 4681.3
+old 2 "median_ns_per_row": 4794.9
+new 2 "median_ns_per_row": 4647.7
+old 3 "median_ns_per_row": 4701.2
+new 3 "median_ns_per_row": 4670.5

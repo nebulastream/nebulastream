@@ -234,10 +234,10 @@ std::string pythonUdfHelperSource()
         "def _nes_result_bytes(value) -> str:\n"
         "    if hasattr(value, \"__nes_str__\"):\n"
         "        return _nes_result_bytes(value.__nes_str__())\n"
+        "    elif isinstance(value, Optional):\n"
+        "        return _nes_result_bytes(value.__val__())\n"
         "    elif isinstance(value, Union):\n"
         "        return _nes_union_result_bytes(value)\n"
-        "    elif isinstance(value, Optional[str]) or isinstance(value, Optional[bytes]):\n"
-        "        return _nes_result_bytes(value.__val__())\n"
         "    elif isinstance(value, str):\n"
         "        return value\n"
         "    elif isinstance(value, bytes) or isinstance(value, bytearray):\n"
@@ -343,8 +343,8 @@ std::string createPythonUdfSource(
     /// A VARSIZED or CHAR result may be a str or bytes, as in the Python executions, so the body has no return annotation and
     /// Codon infers its type. _nes_result_bytes takes the bytes of either. A type with a method __nes_str__ gives its text through
     /// it (checked first: such a type, json.Value, can also answer isinstance at run time, which would keep the other branches
-    /// alive), which may raise at run time (json.Value does for a value that is not a string, as CPython rejects a result that is
-    /// not str or bytes). It rejects other types when Codon compiles it. A Union result (a variable that holds a str or a
+    /// alive; an Optional is unwrapped next, as isinstance of an Optional json.Value also answers at run time), which may raise
+    /// at run time (json.Value does for a value that is not a string, as CPython rejects a result that is not str or bytes). It rejects other types when Codon compiles it. A Union result (a variable that holds a str or a
     /// list, as in CPython) gives its active member, and a member that is not text raises TypeError at run time.
     const bool textResult = returnType.type == DataType::Type::VARSIZED || returnType.type == DataType::Type::CHAR;
     const auto returnAnnotation = textResult

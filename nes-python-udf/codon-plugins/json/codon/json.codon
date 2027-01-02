@@ -23,6 +23,10 @@ numbers, `+` also on strings and arrays, so `d["n"] += 1` works.
 ", " and ": " separators and non-ASCII characters escaped as \\uXXXX. The keyword arguments sort_keys, ensure_ascii and
 separators work as in CPython.
 
+An object keeps its members in a `Dict[Value, Value]` in insertion order, so keys may be any hashable Value (Python's
+`d[7] = x` works, and dumps converts the key to "7"). A JSON null is None: `value is None` is True for it (NES's Codon calls
+`Value.__is_none__`), and `get` returns a Value, a null for a missing key without a default.
+
 `isinstance(x, list)` (also dict, str, int, float, bool, NoneType) checks the kind of a Value at run time, through
 `Value.__isinstance__` (NES's Codon calls it when isinstance is not statically true), and `type(x) == list` through
 `Value.__type_is__`, which is exact (a bool is not an int). `tuple(x)` gives a Value (`Value.__tuple__`); an array
@@ -44,7 +48,7 @@ class Value:
     real: float
     text: str
     elements: List[Value]
-    names: List[str]
+    members: Dict[Value, Value]
 
     def __init__(self, kind: int):
         self.kind = kind
@@ -52,7 +56,7 @@ class Value:
         self.real = 0.0
         self.text = ""
         self.elements = []
-        self.names = []
+        self.members = {}
 
     # ---- type checks: isinstance(x, list) etc. at run time (NES's Codon calls these)
 
@@ -73,6 +77,10 @@ class Value:
         if T is NoneType:
             return self.kind == KIND_NULL
         return False
+
+    def __is_none__(self) -> bool:
+        """`value is None` (NES's Codon calls this): a JSON null is None, as the None of CPython's json.loads."""
+        return self.kind == KIND_NULL
 
     def _type_name(self) -> str:
         if self.kind == KIND_NULL:
@@ -99,8 +107,10 @@ class Value:
     def __len__(self) -> int:
         if self.kind == KIND_STRING:
             return _code_point_count(self.text)
-        if self.kind == KIND_ARRAY or self.kind == KIND_OBJECT:
+        if self.kind == KIND_ARRAY:
             return len(self.elements)
+        if self.kind == KIND_OBJECT:
+            return len(self.members)
         raise TypeError("object of type '" + self._type_name() + "' has no len()")
 
     def __getitem__(self, index: int) -> Value:
@@ -108,22 +118,22 @@ class Value:
             return self.elements[index]
         if self.kind == KIND_STRING:
             return _string_value(_code_points(self.text)[index])
+        if self.kind == KIND_OBJECT:
+            return self.members[_to_value(index)]
         raise TypeError("'" + self._type_name() + "' object is not subscriptable by int")
 
     def __getitem__(self, key: str) -> Value:
         if self.kind != KIND_OBJECT:
             raise TypeError("'" + self._type_name() + "' object is not subscriptable by str")
-        for i in range(len(self.names)):
-            if self.names[i] == key:
-                return self.elements[i]
-        raise KeyError(key)
+        return self.members[_string_value(key)]
 
     def __getitem__(self, key: Value) -> Value:
-        if key.kind == KIND_STRING:
-            return self[key.text]
+        """A dict takes any hashable key, as in Python; a list or a string takes an int or a bool."""
+        if self.kind == KIND_OBJECT:
+            return self.members[key]
         if key.kind == KIND_INT or key.kind == KIND_BOOL:
             return self[key.integer]
-        raise TypeError("indices must be integers or strings, not " + key._type_name())
+        raise TypeError("indices must be integers, not " + key._type_name())
 
     def __getitem__(self, s: Slice) -> Value:
         """value[a:b:c] of an array (a new array) or a string (a new string)."""
@@ -136,41 +146,45 @@ class Value:
         raise TypeError("'" + self._type_name() + "' object is not subscriptable by slice")
 
     def __setitem__(self, index: int, item):
-        if self.kind != KIND_ARRAY:
-            raise TypeError("'" + self._type_name() + "' object does not support item assignment by int")
-        self.elements[index] = _to_value(item)
-
-    def __setitem__(self, key: str, item):
-        if self.kind != KIND_OBJECT:
-            raise TypeError("'" + self._type_name() + "' object does not support item assignment by str")
-        for i in range(len(self.names)):
-            if self.names[i] == key:
-                self.elements[i] = _to_value(item)
-                return
-        self.names.append(key)
-        self.elements.append(_to_value(item))
-
-    def __setitem__(self, key: Value, item):
-        if key.kind == KIND_STRING:
-            self[key.text] = item
-        elif key.kind == KIND_INT or key.kind == KIND_BOOL:
-            self[key.integer] = item
+        if self.kind == KIND_ARRAY:
+            self.elements[index] = _to_value(item)
+        elif self.kind == KIND_OBJECT:
+            self.members[_to_value(index)] = _to_value(item)
         else:
-            raise TypeError("indices must be integers or strings, not " + key._type_name())
+            raise TypeError("'" + self._type_name() + "' object does not support item assignment")
 
-    def __delitem__(self, key: str):
-        self._require_dict("__delitem__")
-        for i in range(len(self.names)):
-            if self.names[i] == key:
-                self.names.pop(i)
-                self.elements.pop(i)
+    def __setitem__(self, key, item):
+        """A dict takes any hashable key; a list takes an int, a bool or a Value that holds one."""
+        if self.kind == KIND_OBJECT:
+            self.members[_to_value(key)] = _to_value(item)
+            return
+        if isinstance(key, Value):
+            if self.kind == KIND_ARRAY:
+                if key.kind != KIND_INT and key.kind != KIND_BOOL:
+                    raise TypeError("list indices must be integers or slices, not " + key._type_name())
+                self.elements[key.integer] = _to_value(item)
                 return
-        raise KeyError(key)
+        raise TypeError("'" + self._type_name() + "' object does not support item assignment")
 
     def __delitem__(self, index: int):
-        if self.kind != KIND_ARRAY:
-            raise TypeError("'" + self._type_name() + "' object does not support item deletion by int")
-        self.elements.pop(index)
+        if self.kind == KIND_ARRAY:
+            self.elements.pop(index)
+        elif self.kind == KIND_OBJECT:
+            del self.members[_to_value(index)]
+        else:
+            raise TypeError("'" + self._type_name() + "' object does not support item deletion")
+
+    def __delitem__(self, key):
+        if self.kind == KIND_OBJECT:
+            del self.members[_to_value(key)]
+            return
+        if isinstance(key, Value):
+            if self.kind == KIND_ARRAY:
+                if key.kind != KIND_INT and key.kind != KIND_BOOL:
+                    raise TypeError("list indices must be integers or slices, not " + key._type_name())
+                self.elements.pop(key.integer)
+                return
+        raise TypeError("'" + self._type_name() + "' object does not support item deletion")
 
     def __contains__(self, item) -> bool:
         """Keys of an object, elements of an array, substrings of a string."""
@@ -179,15 +193,17 @@ class Value:
                 if element == item:
                     return True
             return False
-        if isinstance(item, Value):
-            return item.kind == KIND_STRING and item.text in self
-        elif isinstance(item, str):
-            if self.kind == KIND_OBJECT:
-                return item in self.names
-            if self.kind == KIND_STRING:
+        if self.kind == KIND_OBJECT:
+            return _to_value(item) in self.members
+        if self.kind == KIND_STRING:
+            if isinstance(item, str):
                 return item in self.text
-        if self.kind == KIND_OBJECT or self.kind == KIND_STRING:
-            return False
+            elif isinstance(item, Value):
+                if item.kind != KIND_STRING:
+                    raise TypeError("'in <string>' requires string as left operand, not " + item._type_name())
+                return item.text in self.text
+            else:
+                raise TypeError("'in <string>' requires string as left operand, not " + type(item).__name__)
         raise TypeError("argument of type '" + self._type_name() + "' is not iterable")
 
     def __iter__(self) -> Generator[Value]:
@@ -195,8 +211,8 @@ class Value:
             for item in self.elements:
                 yield item
         elif self.kind == KIND_OBJECT:
-            for name in self.names:
-                yield _string_value(name)
+            for key in self.members:
+                yield key
         elif self.kind == KIND_STRING:
             for character in _code_points(self.text):
                 yield _string_value(character)
@@ -205,36 +221,25 @@ class Value:
 
     # ---- dict methods
 
-    def get(self, key: str) -> Optional[Value]:
-        """Like dict.get: None for a missing key, and for a JSON null (which Python parses to None)."""
-        if self.kind != KIND_OBJECT:
-            raise AttributeError("'" + self._type_name() + "' object has no attribute 'get'")
-        for i in range(len(self.names)):
-            if self.names[i] == key:
-                element = self.elements[i]
-                return None if element.kind == KIND_NULL else element
-        return None
+    def get(self, key, default = None) -> Value:
+        """Like dict.get. A missing key gives the default, converted to a Value (None gives a JSON null)."""
+        self._require_dict("get")
+        x = self.members._kh_get(_to_value(key))
+        if x != self.members._kh_end():
+            return self.members._vals[x]
+        return _to_value(default)
 
-    def get(self, key: str, default: Value) -> Optional[Value]:
-        if self.kind != KIND_OBJECT:
-            raise AttributeError("'" + self._type_name() + "' object has no attribute 'get'")
-        for i in range(len(self.names)):
-            if self.names[i] == key:
-                element = self.elements[i]
-                return None if element.kind == KIND_NULL else element
-        return default
-
-    def keys(self) -> List[str]:
+    def keys(self) -> List[Value]:
         self._require_dict("keys")
-        return list(self.names)
+        return list(self.members.keys())
 
     def values(self) -> List[Value]:
         self._require_dict("values")
-        return list(self.elements)
+        return list(self.members.values())
 
-    def items(self) -> List[Tuple[str, Value]]:
+    def items(self) -> List[Tuple[Value, Value]]:
         self._require_dict("items")
-        return [(self.names[i], self.elements[i]) for i in range(len(self.names))]
+        return list(self.members.items())
 
     def _require_dict(self, method: str):
         if self.kind != KIND_OBJECT:
@@ -253,41 +258,44 @@ class Value:
             raise IndexError("pop from empty list")
         return self.elements.pop()
 
-    def pop(self, index: int) -> Value:
-        self._require_list("pop")
+    def pop(self, key) -> Value:
+        """list.pop(index), or dict.pop(key) with KeyError for a missing key."""
+        if self.kind == KIND_ARRAY:
+            if isinstance(key, Value):
+                if key.kind != KIND_INT and key.kind != KIND_BOOL:
+                    raise TypeError("'" + key._type_name() + "' object cannot be interpreted as an integer")
+                return self._pop_index(key.integer)
+            elif isinstance(key, int):
+                return self._pop_index(key)
+            else:
+                raise TypeError("'" + type(key).__name__ + "' object cannot be interpreted as an integer")
+        self._require_dict("pop")
+        return self.members.pop(_to_value(key))
+
+    def pop(self, key, default) -> Value:
+        """dict.pop(key, default); the default is converted to a Value."""
+        self._require_dict("pop")
+        k = _to_value(key)
+        x = self.members._kh_get(k)
+        if x != self.members._kh_end():
+            return self.members.pop(k)
+        return _to_value(default)
+
+    def _pop_index(self, index: int) -> Value:
         if len(self.elements) == 0:
             raise IndexError("pop from empty list")
         if index < -len(self.elements) or index >= len(self.elements):
             raise IndexError("pop index out of range")
         return self.elements.pop(index)
 
-    def pop(self, key: str) -> Value:
-        """dict.pop(key): KeyError for a missing key."""
-        self._require_dict("pop")
-        for i in range(len(self.names)):
-            if self.names[i] == key:
-                self.names.pop(i)
-                return self.elements.pop(i)
-        raise KeyError(key)
-
-    def pop(self, key: str, default: Optional[Value]) -> Optional[Value]:
-        """dict.pop(key, default); None stands for a JSON null, as Python parses it."""
-        self._require_dict("pop")
-        for i in range(len(self.names)):
-            if self.names[i] == key:
-                self.names.pop(i)
-                element = self.elements.pop(i)
-                return None if element.kind == KIND_NULL else element
-        return default
-
-    def setdefault(self, key: str, default) -> Value:
+    def setdefault(self, key, default = None) -> Value:
         self._require_dict("setdefault")
-        for i in range(len(self.names)):
-            if self.names[i] == key:
-                return self.elements[i]
+        k = _to_value(key)
+        x = self.members._kh_get(k)
+        if x != self.members._kh_end():
+            return self.members._vals[x]
         value = _to_value(default)
-        self.names.append(key)
-        self.elements.append(value)
+        self.members[k] = value
         return value
 
     def update(self, other):
@@ -295,11 +303,11 @@ class Value:
         if isinstance(other, Value):
             if other.kind != KIND_OBJECT:
                 raise TypeError("cannot update a dict from '" + other._type_name() + "'")
-            for i in range(len(other.names)):
-                self[other.names[i]] = other.elements[i]
+            for key, item in other.members.items():
+                self.members[key] = item
         else:
             for key, item in other.items():
-                self[key] = item
+                self.members[_to_value(key)] = _to_value(item)
 
     def append(self, item):
         self._require_list("append")
@@ -336,10 +344,11 @@ class Value:
 
     def clear(self):
         if self.kind == KIND_OBJECT:
-            self.names.clear()
-        elif self.kind != KIND_ARRAY:
+            self.members.clear()
+        elif self.kind == KIND_ARRAY:
+            self.elements.clear()
+        else:
             raise AttributeError("'" + self._type_name() + "' object has no attribute 'clear'")
-        self.elements.clear()
 
     def index(self, item) -> int:
         self._require_list("index")
@@ -361,7 +370,7 @@ class Value:
             raise AttributeError("'" + self._type_name() + "' object has no attribute 'copy'")
         result = Value(self.kind)
         result.elements = list(self.elements)
-        result.names = list(self.names)
+        result.members = self.members.copy()
         return result
 
     # ---- arithmetic: numbers, string and array concatenation (the result is a Value)
@@ -474,6 +483,11 @@ class Value:
             return (self.kind == KIND_INT or self.kind == KIND_FLOAT) and float(self) == other
         elif isinstance(other, NoneType):
             return self.kind == KIND_NULL
+        elif isinstance(other, Optional):
+            # The None literal of `value != None` arrives as an Optional.
+            if other is None:
+                return self.kind == KIND_NULL
+            return self == other.__val__()
         else:
             return False
 
@@ -523,6 +537,8 @@ class Value:
             return self.real != 0.0
         if self.kind == KIND_STRING:
             return len(self.text) > 0
+        if self.kind == KIND_OBJECT:
+            return len(self.members) > 0
         return len(self.elements) > 0
 
     def __int__(self) -> int:
@@ -571,8 +587,8 @@ class Value:
             for character in _code_points(self.text):
                 result.elements.append(_string_value(character))
         elif self.kind == KIND_OBJECT:
-            for name in self.names:
-                result.elements.append(_string_value(name))
+            for key in self.members:
+                result.elements.append(key)
         else:
             raise TypeError("'" + self._type_name() + "' object is not iterable")
         return result
@@ -624,7 +640,7 @@ class Value:
             return _python_string_repr(self.text)
         if self.kind == KIND_ARRAY:
             return "[" + ", ".join([item.__repr__() for item in self.elements]) + "]"
-        parts = [_python_string_repr(self.names[i]) + ": " + self.elements[i].__repr__() for i in range(len(self.names))]
+        parts = [key.__repr__() + ": " + item.__repr__() for key, item in self.members.items()]
         return "{" + ", ".join(parts) + "}"
 
 
@@ -664,8 +680,7 @@ def _to_value(item) -> Value:
     elif isinstance(item, Dict):
         value = Value(KIND_OBJECT)
         for key, element in item.items():
-            value.names.append(_key_text(key))
-            value.elements.append(_to_value(element))
+            value.members[_to_value(key)] = _to_value(element)
         return value
     else:
         compile_error("this type cannot be stored in a json.Value")
@@ -689,22 +704,18 @@ def _equal(left: Value, right: Value) -> bool:
         return left.integer == right.integer
     if left.kind == KIND_STRING:
         return left.text == right.text
-    if len(left.elements) != len(right.elements):
-        return False
     if left.kind == KIND_ARRAY:
+        if len(left.elements) != len(right.elements):
+            return False
         for i in range(len(left.elements)):
             if not _equal(left.elements[i], right.elements[i]):
                 return False
         return True
-    for i in range(len(left.names)):
-        found = False
-        for j in range(len(right.names)):
-            if left.names[i] == right.names[j]:
-                if not _equal(left.elements[i], right.elements[j]):
-                    return False
-                found = True
-                break
-        if not found:
+    if len(left.members) != len(right.members):
+        return False
+    for key, item in left.members.items():
+        x = right.members._kh_get(key)
+        if x == right.members._kh_end() or not _equal(item, right.members._vals[x]):
             return False
     return True
 
@@ -816,8 +827,9 @@ class _Reader:
             for _ in range(count):
                 key_index = self.cursor
                 self.cursor += 1
-                value.names.append(self._string_at(key_index))
-                value.elements.append(self.read())
+                # A repeated key keeps its first position and takes the last value, as in CPython.
+                key = _string_value(self._string_at(key_index))
+                value.members[key] = self.read()
         return value
 
 
@@ -922,6 +934,21 @@ def _key_text(key) -> str:
     return str(key)
 
 
+def _dump_key(key: Value) -> str:
+    """The key text of a dict key, as CPython's json.dumps converts str, int, float, bool and None keys."""
+    if key.kind == KIND_STRING:
+        return key.text
+    if key.kind == KIND_BOOL:
+        return "true" if key.integer != 0 else "false"
+    if key.kind == KIND_INT:
+        return str(key.integer)
+    if key.kind == KIND_FLOAT:
+        return _float_text(key.real)
+    if key.kind == KIND_NULL:
+        return "null"
+    raise TypeError("keys must be str, int, float, bool or None, not " + key._type_name())
+
+
 @tuple
 class _DumpOptions:
     sort_keys: bool
@@ -950,7 +977,7 @@ def _dump_value(value: Value, o: _DumpOptions) -> str:
         return _quote(value.text, o.ascii)
     if value.kind == KIND_ARRAY:
         return "[" + o.item_sep.join([_dump_value(item, o) for item in value.elements]) + "]"
-    return _dump_members([(value.names[i], _dump_value(value.elements[i], o)) for i in range(len(value.names))], o)
+    return _dump_members([(_dump_key(key), _dump_value(item, o)) for key, item in value.members.items()], o)
 
 
 def dumps(value, sort_keys: bool = False, ensure_ascii: bool = True,
