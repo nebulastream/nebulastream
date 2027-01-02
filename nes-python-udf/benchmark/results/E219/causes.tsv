@@ -1,0 +1,41 @@
+case	group	cause
+literature/babelfish_regex_orderpriority.py	retyping	field rec.o_orderpriority changes from JStr to str (assigned outside __init__)
+literature/babelfish_string_equals.py	empty container	emitted = [] gets its element type only from an append in a lambda; Codon infers List[NoneType]
+github_spark/openalex_cc_licence_from_rights.py	empty container	values or [] gives Union[List[NoneType] | List[str]]
+databases/snowflake_sfsamples_normalize_street_eu.py	Optional nesting	return key or None after other return None paths: Optional[NoneType] vs Optional[Union[...]]
+streaming/ukho_transform_event_to_splunk.py	Optional nesting	Optional[str] vs Optional[Optional[str]] across return paths
+streaming/aws_kinesis_validate_fields.py	types as values	isinstance(payload[key], value_type) with the type from a dict value
+github_spark/insurancelake_format_column.py	other Codon	*checked_args splats a list; Codon needs a tuple
+literature/grizzly_myfunc_concat.py	other Codon	annotation a: int contradicts a + str; CPython ignores the annotation
+streaming/sumeh_check_in_list.py	other Codon	eval
+github_spark/azure_taxi_partition_id.py	library	pyspark Column
+github_spark/cmsspark_unix2human.py	library	time.strftime
+github_spark/goodreads_string_to_datetime.py	library	time.strptime
+github_spark/pamepi_fix_date.py	library	datetime.strptime
+github_spark/zhihu_split_date.py	library	datetime.strptime
+streaming/sumeh_check_date_between.py	library	datetime.strptime
+streaming/bytewax_parse_time.py	library	datetime.timezone
+github_spark/viraltexts_make_iiif.py	library	argparse
+databases/plpython_awesome_diff.py	library	difflib
+databases/sqlite_fts4_rank_bm25.py	library	struct
+databases/sqlite_fts4_rank_score.py	library	struct
+databases/redshift_aws_f_parse_xml.py	library	xml.etree.ElementTree
+github_spark/pythainlp_tokenize.py	library	os.environ assignment, pythainlp
+databases/redshift_aws_f_fuzzy_string_match.py	library	thefuzz (third party)
+databases/redshift_aws_f_next_business_day.py	library	pandas (third party)
+databases/redshift_aws_f_unixts_to_timestamp.py	library	pandas (third party)
+databases/redshift_aws_f_ua_parser_family.py	library	ua_parser (third party)
+databases/redshift_periscope_experiment_result_p_value.py	library	scipy.stats (third party)
+databases/redshift_periscope_binomial_hpdr.py	library	scipy.stats (third party)
+databases/redshift_aws_f_format_number.py	NES runtime	print (seq_print_full not in the NES ABI)
+streaming/quix_should_alert.py	NES runtime	print (seq_print_full not in the NES ABI)
+streaming/credit_calculate_days_birth.py	NES runtime	function-local import that is not hoisted
+github_spark/dbmdz_parse_facebook_links.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
+github_spark/kubeflow_extract_domains.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
+github_spark/viraltexts_make_url.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
+github_spark/w3c_referrer_domain.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
+github_spark/w3c_traffic_type.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
+databases/redshift_aws_f_parse_url.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
+databases/redshift_aws_f_parse_url_query_string.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
+databases/redshift_periscope_url_domain.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
+databases/redshift_periscope_url_param.py	ok with urllib	urllib.parse not in this suite; ok in the urllib suite
