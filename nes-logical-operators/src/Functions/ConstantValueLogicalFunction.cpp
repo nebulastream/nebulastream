@@ -39,52 +39,16 @@ namespace NES
 {
 namespace
 {
-DataType inferUnsignedIntegerLiteralDataType(const uint64_t value)
-{
-    if (value <= std::numeric_limits<uint8_t>::max())
-    {
-        return DataTypeProvider::provideDataType(DataType::Type::UINT8);
-    }
-    if (value <= std::numeric_limits<uint16_t>::max())
-    {
-        return DataTypeProvider::provideDataType(DataType::Type::UINT16);
-    }
-    if (value <= std::numeric_limits<uint32_t>::max())
-    {
-        return DataTypeProvider::provideDataType(DataType::Type::UINT32);
-    }
-    return DataTypeProvider::provideDataType(DataType::Type::UINT64);
-}
-
-DataType inferSignedIntegerLiteralDataType(const int64_t value)
-{
-    if (value >= std::numeric_limits<int8_t>::min() and value <= std::numeric_limits<int8_t>::max())
-    {
-        return DataTypeProvider::provideDataType(DataType::Type::INT8);
-    }
-    if (value >= std::numeric_limits<int16_t>::min() and value <= std::numeric_limits<int16_t>::max())
-    {
-        return DataTypeProvider::provideDataType(DataType::Type::INT16);
-    }
-    if (value >= std::numeric_limits<int32_t>::min() and value <= std::numeric_limits<int32_t>::max())
-    {
-        return DataTypeProvider::provideDataType(DataType::Type::INT32);
-    }
-    return DataTypeProvider::provideDataType(DataType::Type::INT64);
-}
-
+/// Integer literals are signed whenever possible.
 DataType inferIntegerLiteralDataType(const std::string_view literal)
 {
-    if (!literal.empty() and literal.front() == '-')
+    if (const auto value = from_chars<int64_t>(literal))
     {
-        const auto value = from_chars_with_exception<int64_t>(literal);
-        if (value < 0)
-        {
-            return inferSignedIntegerLiteralDataType(value);
-        }
-        return inferUnsignedIntegerLiteralDataType(static_cast<uint64_t>(value));
+        const auto fitsInt32 = *value >= std::numeric_limits<int32_t>::min() and *value <= std::numeric_limits<int32_t>::max();
+        return DataTypeProvider::provideDataType(fitsInt32 ? DataType::Type::INT32 : DataType::Type::INT64);
     }
-    return inferUnsignedIntegerLiteralDataType(from_chars_with_exception<uint64_t>(literal));
+    from_chars_with_exception<uint64_t>(literal);
+    return DataTypeProvider::provideDataType(DataType::Type::UINT64);
 }
 
 DataType inferConstantValueDataType(const std::string_view literal)

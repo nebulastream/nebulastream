@@ -438,8 +438,8 @@ SELECT * FROM s WHERE count >= 10 AND delta > -5 INTO sink
 ```
 
 NebulaStream infers a raw numeric literal's data type from its value:
-- Integer literals without a leading minus sign use the smallest unsigned integer type that can represent the value: `UINT8`, `UINT16`, `UINT32`, or `UINT64`.
-- Negative integer literals use the smallest signed integer type that can represent the value: `INT8`, `INT16`, `INT32`, or `INT64`.
+- Integer literals use `INT32` if it can represent the value, otherwise `INT64`, or `UINT64` for positive values larger than `INT64`.
+- Integer literals outside the `INT64`/`UINT64` range fall back to `FLOAT64` (with floating-point precision).
 - Floating-point literals, including fractional and exponent notation such as `0.1`, `42.0`, `.5`, and `1E3`, use `FLOAT64`.
 
 Use an explicit type constructor when a query depends on an exact literal type:

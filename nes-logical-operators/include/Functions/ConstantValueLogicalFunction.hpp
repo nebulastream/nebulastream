@@ -32,8 +32,9 @@
 namespace NES
 {
 
-/// This function node represents a constant value and a fixed data type.
-/// Thus, the dataType of this function is always fixed.
+/// A constant value stored as literal text alongside an explicit or `UNDEFINED` data type.
+/// `withInferredDataType` infers the type from the literal text when it is `UNDEFINED` (stripping surrounding single quotes for strings),
+/// and keeps any explicit type unchanged.
 class ConstantValueLogicalFunction final
 {
 public:
